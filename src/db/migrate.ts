@@ -1,3 +1,4 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,7 +7,10 @@ import { pool } from './pool.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export async function runMigrations(): Promise<string[]> {
-  const migrationsDir = path.join(__dirname, 'migrations');
+  const localDir = path.join(__dirname, 'migrations');
+  const migrationsDir = fsSync.existsSync(localDir)
+    ? localDir
+    : path.resolve(__dirname, '../../src/db/migrations');
   const files = (await fs.readdir(migrationsDir))
     .filter((f) => f.endsWith('.sql'))
     .sort();
