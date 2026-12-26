@@ -296,7 +296,22 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
     };
 
     const model = resolveModel();
-    const systemPrompt = buildGenieSystemPrompt(user, session);
+    let preferences = null;
+    try {
+      const apiBase = mcpUrl.replace(/\/mcp\/?$/, '');
+      const prefRes = await fetch(`${apiBase}/api/profile/preferences`, {
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          'X-Session-Id': session.id
+        }
+      });
+      if (prefRes.ok) {
+        preferences = await prefRes.json();
+      }
+    } catch {
+      // non-fatal if preferences unavailable
+    }
+    const systemPrompt = buildGenieSystemPrompt(user, session, preferences);
 
     let lastErr: unknown = null;
     for (let attempt = 0; attempt < 3; attempt++) {
