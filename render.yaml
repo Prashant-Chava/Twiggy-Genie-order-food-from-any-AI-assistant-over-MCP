@@ -9,12 +9,14 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: GROQ_API_KEY
+        sync: false
       - key: GOOGLE_GENERATIVE_AI_API_KEY
         sync: false
       - key: LLM_PROVIDER
-        value: google
+        value: groq
       - key: LLM_MODEL
-        value: gemini-2.5-flash
+        value: llama-3.3-70b-versatile
       - key: DELIVERY_SPEED_KMH
         value: "20"
       - key: ORDER_STAGE_MS

@@ -1,4 +1,5 @@
 import { google } from '@ai-sdk/google';
+import { groq } from '@ai-sdk/groq';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { stepCountIs, streamText, tool, type ModelMessage } from 'ai';
@@ -59,6 +60,14 @@ function isRetryableLlmError(err: unknown): boolean {
     msg.includes('high demand') ||
     msg.includes('unavailable')
   );
+}
+
+function resolveModel() {
+  const provider = (env.LLM_PROVIDER || 'google').toLowerCase();
+  if (provider === 'groq') {
+    return groq(env.LLM_MODEL || 'llama-3.3-70b-versatile');
+  }
+  return google(env.LLM_MODEL || 'gemini-2.5-flash');
 }
 
 export async function runGenieTurn(params: RunGenieParams): Promise<void> {
@@ -279,8 +288,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
       })
     };
 
-    const modelName = env.LLM_MODEL || 'gemini-2.5-flash';
-    const model = google(modelName);
+    const model = resolveModel();
     const systemPrompt = buildGenieSystemPrompt(user, session);
 
     let lastErr: unknown = null;
