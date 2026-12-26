@@ -64,8 +64,10 @@ function isRetryableLlmError(err: unknown): boolean {
 }
 
 function resolveModel() {
-  const provider = (env.LLM_PROVIDER || 'google').toLowerCase();
-  if (provider === 'groq') {
+  const provider = (env.LLM_PROVIDER || '').toLowerCase();
+  const hasGroq = Boolean(process.env.GROQ_API_KEY);
+  const hasGoogle = Boolean(process.env.GOOGLE_GENERATIVE_AI_API_KEY);
+  if (provider === 'groq' || (!provider && hasGroq && !hasGoogle)) {
     return groq(env.LLM_MODEL || 'openai/gpt-oss-120b');
   }
   return google(env.LLM_MODEL || 'gemini-2.5-flash');
