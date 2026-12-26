@@ -69,8 +69,17 @@ orderRouter.get('/:id/events', async (req, res, next) => {
 
     res.write(`data: ${JSON.stringify({ order_id: order.order_id, status: order.status, updated_at: order.updated_at })}\n\n`);
 
+    if (order.status === 'DELIVERED' || order.status === 'CANCELLED') {
+      res.end();
+      return;
+    }
+
     const unsubscribe = subscribeOrderEvents(order.order_id, (ev) => {
       res.write(`data: ${JSON.stringify({ order_id: ev.orderId, status: ev.status, updated_at: ev.updatedAt })}\n\n`);
+      if (ev.status === 'DELIVERED' || ev.status === 'CANCELLED') {
+        unsubscribe();
+        res.end();
+      }
     });
 
     req.on('close', () => {

@@ -21,9 +21,16 @@ interface ToolTrace {
 }
 
 interface ChatMessage {
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'status';
   content: string;
   traces?: ToolTrace[];
+}
+
+interface ActiveOrder {
+  order_id: string;
+  restaurant_name: string;
+  status: string;
+  eta_minutes: number;
 }
 
 export function App() {
@@ -49,13 +56,62 @@ export function App() {
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [cart, setCart] = useState<CartState | null>(null);
+  const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+
+  const subscribeOrderSse = (tok: string, orderId: string, restaurantName: string, etaMinutes: number) => {
+    const controller = new AbortController();
+    let lastStatus = '';
+    setActiveOrder({ order_id: orderId, restaurant_name: restaurantName, status: 'PLACED', eta_minutes: etaMinutes });
+
+    void (async () => {
+      try {
+        const res = await fetch(`/api/orders/${orderId}/events`, {
+          headers: { Authorization: `Bearer ${tok}` },
+          signal: controller.signal
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const parts = buf.split('\n\n');
+          buf = parts.pop() ?? '';
+          for (const part of parts) {
+            if (!part.startsWith('data: ')) continue;
+            const ev = JSON.parse(part.slice(6)) as { order_id: string; status: string };
+            setActiveOrder((prev) =>
+              prev && prev.order_id === ev.order_id ? { ...prev, status: ev.status } : prev
+            );
+            if (ev.status !== lastStatus) {
+              lastStatus = ev.status;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  role: 'status',
+                  content: `Live order update (${restaurantName}): ${ev.status.replace(/_/g, ' ')}`
+                }
+              ]);
+            }
+          }
+        }
+      } catch {
+        // aborted or closed
+      }
+    })();
+
+    return () => controller.abort();
+  };
 
   const loadProfileAndCart = async (tok: string) => {
     try {
-      const [p, c] = await Promise.all([
+      const [p, c, ordersResp] = await Promise.all([
         apiFetch<UserProfile>('/api/profile', tok),
-        apiFetch<CartState>('/api/cart', tok)
+        apiFetch<CartState>('/api/cart', tok),
+        apiFetch<{ orders: ActiveOrder[] }>('/api/orders', tok)
       ]);
       setUser(p);
       setName(p.name);
@@ -65,6 +121,10 @@ export function App() {
       setAddressLabel(p.address_label);
       setDefaultBudget(p.default_budget ? String(p.default_budget) : '');
       setCart(c);
+      const live = ordersResp.orders.find((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED');
+      if (live) {
+        subscribeOrderSse(tok, live.order_id, live.restaurant_name, live.eta_minutes);
+      }
     } catch {
       localStorage.removeItem('tg_token');
       setToken(null);
@@ -182,7 +242,9 @@ export function App() {
         },
         body: JSON.stringify({
           sessionId,
-          messages: history.map((m) => ({ role: m.role, content: m.content }))
+          messages: history
+            .filter((m): m is ChatMessage & { role: 'user' | 'assistant' } => m.role !== 'status')
+            .map((m) => ({ role: m.role, content: m.content }))
         })
       });
 
@@ -212,6 +274,9 @@ export function App() {
             input?: unknown;
             output?: unknown;
             isError?: boolean;
+            orderId?: string;
+            restaurantName?: string;
+            etaMinutes?: number;
             message?: string;
           };
 
@@ -250,6 +315,8 @@ export function App() {
             });
           } else if (ev.type === 'cart-updated') {
             void refreshCart();
+          } else if (ev.type === 'order-placed' && ev.orderId && ev.restaurantName) {
+            subscribeOrderSse(token, ev.orderId, ev.restaurantName, ev.etaMinutes ?? 30);
           } else if (ev.type === 'error') {
             setMessages((prev) => {
               const copy = [...prev];
@@ -517,6 +584,17 @@ export function App() {
               <div className="muted">Allergens: {user.allergens.length ? user.allergens.join(', ') : 'none'}</div>
               <div className="muted">Default budget: {user.default_budget ? `₹${user.default_budget}` : 'none'}</div>
             </div>
+
+            {activeOrder && (
+              <div className="card">
+                <h3>Live Order</h3>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{activeOrder.restaurant_name}</div>
+                <div style={{ color: 'var(--ok)', fontWeight: 600, marginTop: 4 }}>
+                  {activeOrder.status.replace(/_/g, ' ')}
+                </div>
+                <div className="muted" style={{ marginTop: 4 }}>ETA ~{activeOrder.eta_minutes} min</div>
+              </div>
+            )}
           </div>
         </div>
       )}

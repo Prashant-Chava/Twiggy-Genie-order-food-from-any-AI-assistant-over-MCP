@@ -133,6 +133,15 @@ input, select {
   border: 1px solid var(--border);
 }
 
+.msg.status {
+  align-self: center;
+  background: var(--surface-2);
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  font-size: 12px;
+  padding: 6px 12px;
+}
+
 .trace-list {
   display: flex;
   flex-direction: column;

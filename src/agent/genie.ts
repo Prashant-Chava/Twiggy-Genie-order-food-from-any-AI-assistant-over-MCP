@@ -19,6 +19,7 @@ export type GenieStreamEvent =
   | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
   | { type: 'tool-result'; toolCallId: string; toolName: string; output: unknown; isError?: boolean }
   | { type: 'cart-updated' }
+  | { type: 'order-placed'; orderId: string; status: string; restaurantName: string; etaMinutes: number }
   | { type: 'usage'; inputTokens: number; outputTokens: number; thinkingTokens: number; totalTokens: number; requestsUsed: number }
   | { type: 'error'; code: string; message: string }
   | { type: 'done' };
@@ -237,8 +238,21 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
             confirm_high_value: priorPreviewHighValue ? true : args.confirm_high_value
           });
           if (!out.isError) {
+            const placed = out.data as {
+              order_id: string;
+              status: string;
+              restaurant_name: string;
+              eta_minutes: number;
+            };
             await updateSessionPreview(session.id, null, false, false);
             onEvent({ type: 'cart-updated' });
+            onEvent({
+              type: 'order-placed',
+              orderId: placed.order_id,
+              status: placed.status,
+              restaurantName: placed.restaurant_name,
+              etaMinutes: placed.eta_minutes
+            });
           }
           return out.data;
         }
