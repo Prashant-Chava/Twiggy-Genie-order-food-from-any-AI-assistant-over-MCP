@@ -58,16 +58,21 @@ function isRetryableLlmError(err: unknown): boolean {
     msg.includes('503') ||
     msg.includes('overloaded') ||
     msg.includes('high demand') ||
-    msg.includes('unavailable')
+    msg.includes('unavailable') ||
+    msg.includes('tool call validation failed')
   );
 }
 
 function resolveModel() {
   const provider = (env.LLM_PROVIDER || 'google').toLowerCase();
   if (provider === 'groq') {
-    return groq(env.LLM_MODEL || 'llama-3.3-70b-versatile');
+    return groq(env.LLM_MODEL || 'openai/gpt-oss-120b');
   }
   return google(env.LLM_MODEL || 'gemini-2.5-flash');
+}
+
+function stripNullish(obj: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== null && v !== undefined));
 }
 
 export async function runGenieTurn(params: RunGenieParams): Promise<void> {
@@ -108,7 +113,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
 
   try {
     const callMcp = async (name: string, args: Record<string, unknown>) => {
-      const res = await mcpClient.callTool({ name, arguments: args });
+      const res = await mcpClient.callTool({ name, arguments: stripNullish(args) });
       return parseMcpToolOutput(res);
     };
 
@@ -116,21 +121,21 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
       search_restaurants: tool({
         description: 'Search open restaurants in user city with safe dishes matching filters.',
         inputSchema: z.object({
-          query: z.string().optional(),
-          cuisine: z.string().optional(),
-          veg: z.enum(['veg', 'jain', 'egg', 'nonveg']).optional(),
-          max_eta_minutes: z.number().int().positive().optional(),
-          min_rating: z.number().min(0).max(5).optional(),
-          max_price_band: z.number().int().min(1).max(4).optional(),
-          min_spice: z.number().int().min(0).max(5).optional(),
-          max_price: z.number().int().positive().optional(),
-          open_only: z.boolean().optional(),
-          limit: z.number().int().min(1).max(50).optional()
+          query: z.string().nullish(),
+          cuisine: z.string().nullish(),
+          veg: z.enum(['veg', 'jain', 'egg', 'nonveg']).nullish(),
+          max_eta_minutes: z.number().int().positive().nullish(),
+          min_rating: z.number().min(0).max(5).nullish(),
+          max_price_band: z.number().int().min(1).max(4).nullish(),
+          min_spice: z.number().int().min(0).max(5).nullish(),
+          max_price: z.number().int().positive().nullish(),
+          open_only: z.boolean().nullish(),
+          limit: z.number().int().min(1).max(50).nullish()
         }),
         execute: async (args) => {
           const effectiveMaxPrice =
             session.session_budget !== null
-              ? args.max_price !== undefined
+              ? args.max_price != null
                 ? Math.min(args.max_price, session.session_budget)
                 : session.session_budget
               : args.max_price;
@@ -142,11 +147,11 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
         description: 'Get safe dishes on a restaurant menu.',
         inputSchema: z.object({
           restaurant_id: z.string().min(1),
-          query: z.string().optional(),
-          max_price: z.number().int().positive().optional(),
-          min_spice: z.number().int().min(0).max(5).optional(),
-          max_spice: z.number().int().min(0).max(5).optional(),
-          jain_only: z.boolean().optional()
+          query: z.string().nullish(),
+          max_price: z.number().int().positive().nullish(),
+          min_spice: z.number().int().min(0).max(5).nullish(),
+          max_spice: z.number().int().min(0).max(5).nullish(),
+          jain_only: z.boolean().nullish()
         }),
         execute: async (args) => {
           return (await callMcp('get_menu', args)).data;
@@ -158,7 +163,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
         inputSchema: z.object({
           dish_id: z.string().min(1),
           quantity: z.number().int().min(0),
-          replace_cart: z.boolean().optional()
+          replace_cart: z.boolean().nullish()
         }),
         execute: async (args) => {
           const out = await callMcp('add_to_cart', args);
@@ -213,8 +218,8 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
       place_order: tool({
         description: 'Place the order after preview_order was shown in an earlier turn and the user clearly confirmed.',
         inputSchema: z.object({
-          confirmation_id: z.string().optional(),
-          confirm_high_value: z.boolean().optional()
+          confirmation_id: z.string().nullish(),
+          confirm_high_value: z.boolean().nullish()
         }),
         execute: async (args) => {
           // Guardrail 8 enforced in code outside the model
@@ -301,7 +306,12 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           tools: mcpTools,
           stopWhen: stepCountIs(8),
           prepareStep: ({ stepNumber }) => (stepNumber >= 6 ? { activeTools: [] } : {}),
-          maxRetries: 1
+          providerOptions:
+            (env.LLM_PROVIDER || '').toLowerCase() === 'groq' &&
+            (env.LLM_MODEL || '').includes('gpt-oss')
+              ? { groq: { reasoningEffort: 'low' } }
+              : undefined,
+          maxRetries: 4
         });
 
         let emittedText = '';
@@ -351,7 +361,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
                   'Please provide a concise text response summarizing what you found from the tools above, or explain why nothing matched and offer the closest safe alternative.'
               }
             ],
-            maxRetries: 1
+            maxRetries: 3
           });
           for await (const part of summaryStream.fullStream) {
             if (part.type === 'text-delta') {
