@@ -24,8 +24,12 @@ export function createApp(options?: AppOptions) {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', async (_req, res) => {
-    await pool.query('SELECT 1');
-    res.json({ ok: true });
+    try {
+      await pool.query('SELECT 1');
+      res.json({ ok: true, db: 'connected', uptime_seconds: Math.floor(process.uptime()) });
+    } catch {
+      res.status(503).json({ ok: false, db: 'disconnected' });
+    }
   });
 
   app.use('/api/eval', evalRouter);

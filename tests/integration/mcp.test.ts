@@ -42,11 +42,15 @@ async function getEvalToken(
 }
 
 describe('Adversarial MCP Server Tests (Real Streamable HTTP Client)', () => {
-  let server: http.Server;
+  let server: http.Server | null = null;
   let baseUrl: string;
 
   beforeAll(async () => {
     await runMigrations();
+    if (process.env.MCP_TEST_BASE_URL) {
+      baseUrl = process.env.MCP_TEST_BASE_URL.replace(/\/$/, '');
+      return;
+    }
     const app = createApp({ clock: NOON_IST });
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => resolve());
@@ -56,7 +60,9 @@ describe('Adversarial MCP Server Tests (Real Streamable HTTP Client)', () => {
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (server) {
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+    }
   });
 
   it('rejects missing and invalid bearer tokens on /mcp', async () => {

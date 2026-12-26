@@ -250,12 +250,18 @@ async function main() {
   }
   const doneMap = new Map<number, IntentEvalResult>(existing.map((r) => [r.id, r]));
 
-  const app = createApp({ clock: FIXED_EVAL_CLOCK });
-  const server = await new Promise<http.Server>((resolve) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-  });
-  const addr = server.address() as { port: number };
-  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  let server: http.Server | null = null;
+  let baseUrl: string;
+  if (process.env.EVAL_BASE_URL) {
+    baseUrl = process.env.EVAL_BASE_URL.replace(/\/$/, '');
+  } else {
+    const app = createApp({ clock: FIXED_EVAL_CLOCK });
+    server = await new Promise<http.Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address() as { port: number };
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  }
 
   try {
     for (const intent of intents) {
@@ -522,7 +528,9 @@ async function main() {
     console.log(`Tokens [n=${ran.length}]: input=${sumInputTok} ($${sumInCost.toFixed(4)}) | output_non_thinking=${sumOutNonThinkTok} ($${sumOutCost.toFixed(4)}) | thinking=${sumThinkTok} ($${sumThinkCost.toFixed(4)}) | total=${sumTokens}`);
     console.log(`Requests used [n=${ran.length}]: ${sumRequests} | Est. cost [n=${ran.length}]: $${sumCost.toFixed(4)}`);
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    if (server) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
     await pool.end();
   }
 }

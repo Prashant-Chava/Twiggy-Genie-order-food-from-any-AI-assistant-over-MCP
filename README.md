@@ -2,39 +2,56 @@
 
 Order food from any AI assistant over **MCP** (Streamable HTTP) or through **Genie**, Twiggy's own streaming web chat agent.
 
-## Architecture
-- **Commerce API** (`/api/*`): Express + Postgres (Neon), strict TypeScript, Zod validation, `scrypt` password hashing, SHA-256 bearer token hashing, and a restart-safe DB-backed order lifecycle simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
-- **Remote MCP Server** (`/mcp`): Official `@modelcontextprotocol/sdk` Streamable HTTP server exposing 8 typed tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`) with server-enforced diet, allergen, city, open-hours, confirmation-id, concurrency, and high-value (> ₹2,000) guardrails.
-- **Genie Web Agent** (`/api/chat` + `web/`): Vercel AI SDK streaming agent that connects to `/mcp` as an MCP client (never calling services directly), with code-enforced session restriction tightening (Guardrail 4) and preview + clear-yes confirmation gates (Guardrail 8).
+- **Live URL**: `<PENDING_DEPLOY_URL>` (deploy config in [render.yaml](render.yaml); DB hosted on Neon Postgres)
+- **Repository**: `https://github.com/Prashant-Chava/Twiggy-Genie-order-food-from-any-AI-assistant-over-MCP`
+- **Architecture**: See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ## Setup
 
 ```bash
 npm install
-cp .env.example .env   # fill in DATABASE_URL, GOOGLE_GENERATIVE_AI_API_KEY, LLM_MODEL
+cp .env.example .env   # set DATABASE_URL, GOOGLE_GENERATIVE_AI_API_KEY, LLM_MODEL
 npm run db:migrate
 npm run db:seed
-cd web && npm install && npm run build && cd ..
-npm run dev
+npm run build:all
+npm start
 ```
 
-## Getting a Test Token (MCP & Eval Contract)
+## Getting a Test Token (`curl`)
 
-```powershell
-$resp = Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/eval/token `
-  -ContentType "application/json" `
-  -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-$resp.token
+```bash
+curl -s -X POST http://localhost:3000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Use `Authorization: Bearer <token>` against `http://localhost:3000/mcp` (Streamable HTTP) in MCP Inspector (`npx @modelcontextprotocol/inspector`), Claude Desktop, or Cursor.
+Returns `{"token":"..."}` (use the deployed URL in place of `http://localhost:3000` once deployed).
+
+## MCP Client Config (Claude Desktop / Cursor)
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "http://localhost:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer <YOUR_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+Or test interactively with MCP Inspector (`npx @modelcontextprotocol/inspector` → `Streamable HTTP` → `http://localhost:3000/mcp` + `Authorization: Bearer <token>`).
 
 ## Tests & Evals
 
 ```bash
 npm run typecheck
 npm test
-npm run eval          # supports resume; pass --fresh to start over
+# Against deployed URL:
+MCP_TEST_BASE_URL=https://your-app.onrender.com npx vitest run tests/integration/mcp.test.ts
+EVAL_BASE_URL=https://your-app.onrender.com npm run eval -- --fresh
 ```
 
 ### Eval Results (**PARTIAL** — `n=26/40` ran on `gemini-2.5-flash`, clock `13:00 Asia/Kolkata`)
@@ -55,3 +72,8 @@ npm run eval          # supports resume; pass --fresh to start over
 | Total cost / LLM requests | — | `\$0.2375` / `335` (`n=26`) |
 
 Details of `#22`, `#26`, and `#5` (fixed in code; re-run paused pending quota/billing) are in [docs/EVAL_NOTES.md](docs/EVAL_NOTES.md).
+
+## Known Limits
+- **Gemini Free Tier quota**: `gemini-2.5-flash` is capped at `15 RPM` / `500 RPD` on the current API key; full 40-intent eval completion (`#27–#40` + `#5` re-run) awaits quota reset or a billed key.
+- **Unimplemented bonus items**: G2 (preference memory), Group orders, Voice I/O, and Hinglish have not been implemented yet.
+- **Live cloud deployment**: `render.yaml` and CI (`.github/workflows/ci.yml`) are ready, but pushing to GitHub and deploying to a cloud host require authenticated GitHub/hosting access.
