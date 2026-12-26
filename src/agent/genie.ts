@@ -1,0 +1,338 @@
+import { google } from '@ai-sdk/google';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { stepCountIs, streamText, tool, type ModelMessage } from 'ai';
+import { z } from 'zod';
+import { env } from '../config/env.js';
+import type { UserProfile } from '../domain/schemas.js';
+import { buildGenieSystemPrompt } from './prompt.js';
+import {
+  applySessionTightening,
+  getOrCreateChatSession,
+  isClearYes,
+  updateSessionPreview
+} from './session.js';
+
+export type GenieStreamEvent =
+  | { type: 'session'; sessionId: string }
+  | { type: 'text-delta'; text: string }
+  | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
+  | { type: 'tool-result'; toolCallId: string; toolName: string; output: unknown; isError?: boolean }
+  | { type: 'cart-updated' }
+  | { type: 'usage'; inputTokens: number; outputTokens: number; totalTokens: number; requestsUsed: number }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'done' };
+
+export interface RunGenieParams {
+  user: UserProfile;
+  bearerToken: string;
+  mcpUrl: string;
+  sessionId?: string;
+  messages: ModelMessage[];
+  onEvent: (event: GenieStreamEvent) => void;
+}
+
+function parseMcpToolOutput(res: Awaited<ReturnType<Client['callTool']>>): {
+  data: unknown;
+  isError: boolean;
+} {
+  const first = (res.content as Array<{ type: string; text?: string }>)[0];
+  let parsed: unknown = {};
+  try {
+    parsed = JSON.parse(first?.text ?? '{}');
+  } catch {
+    parsed = { text: first?.text ?? '' };
+  }
+  return { data: parsed, isError: Boolean(res.isError) };
+}
+
+function isRetryableLlmError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    msg.includes('429') ||
+    msg.includes('rate limit') ||
+    msg.includes('quota') ||
+    msg.includes('timeout') ||
+    msg.includes('503') ||
+    msg.includes('overloaded') ||
+    msg.includes('high demand') ||
+    msg.includes('unavailable')
+  );
+}
+
+export async function runGenieTurn(params: RunGenieParams): Promise<void> {
+  const { user, bearerToken, mcpUrl, messages, onEvent } = params;
+  const lastMsg = messages[messages.length - 1];
+  const userText =
+    typeof lastMsg?.content === 'string'
+      ? lastMsg.content
+      : Array.isArray(lastMsg?.content)
+        ? lastMsg.content
+            .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+            .map((p) => p.text)
+            .join(' ')
+        : '';
+
+  // 1. Load session & apply Guardrail 4 (restriction tightening in code)
+  const rawSession = await getOrCreateChatSession(user.id, params.sessionId);
+  const session = await applySessionTightening(user, rawSession, userText);
+  onEvent({ type: 'session', sessionId: session.id });
+
+  // Snapshot Guardrail 8 gate state from EARLIER turns (immutable during this turn)
+  const priorPreviewId = session.last_preview_confirmation_id;
+  const priorPreviewHighValue = session.last_preview_high_value;
+  let priorHighValueFirstYes = session.high_value_first_yes;
+  const userSaidClearYes = isClearYes(userText);
+
+  // 2. Connect to /mcp as an authentic MCP client
+  const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
+    requestInit: {
+      headers: {
+        Authorization: `Bearer ${bearerToken}`,
+        'X-Session-Id': session.id
+      }
+    }
+  });
+  const mcpClient = new Client({ name: 'twiggy-genie-web-agent', version: '1.0.0' });
+  await mcpClient.connect(transport);
+
+  try {
+    const callMcp = async (name: string, args: Record<string, unknown>) => {
+      const res = await mcpClient.callTool({ name, arguments: args });
+      return parseMcpToolOutput(res);
+    };
+
+    const mcpTools = {
+      search_restaurants: tool({
+        description: 'Search open restaurants in user city with safe dishes matching filters.',
+        inputSchema: z.object({
+          query: z.string().optional(),
+          cuisine: z.string().optional(),
+          veg: z.enum(['veg', 'jain', 'egg', 'nonveg']).optional(),
+          max_eta_minutes: z.number().int().positive().optional(),
+          min_rating: z.number().min(0).max(5).optional(),
+          max_price_band: z.number().int().min(1).max(4).optional(),
+          min_spice: z.number().int().min(0).max(5).optional(),
+          max_price: z.number().int().positive().optional(),
+          open_only: z.boolean().optional(),
+          limit: z.number().int().min(1).max(50).optional()
+        }),
+        execute: async (args) => {
+          const effectiveMaxPrice =
+            session.session_budget !== null
+              ? args.max_price !== undefined
+                ? Math.min(args.max_price, session.session_budget)
+                : session.session_budget
+              : args.max_price;
+          return (await callMcp('search_restaurants', { ...args, max_price: effectiveMaxPrice })).data;
+        }
+      }),
+
+      get_menu: tool({
+        description: 'Get safe dishes on a restaurant menu.',
+        inputSchema: z.object({
+          restaurant_id: z.string().min(1),
+          query: z.string().optional(),
+          max_price: z.number().int().positive().optional(),
+          min_spice: z.number().int().min(0).max(5).optional(),
+          max_spice: z.number().int().min(0).max(5).optional(),
+          jain_only: z.boolean().optional()
+        }),
+        execute: async (args) => {
+          return (await callMcp('get_menu', args)).data;
+        }
+      }),
+
+      add_to_cart: tool({
+        description: 'Add or update a dish in the cart (quantity=0 removes it).',
+        inputSchema: z.object({
+          dish_id: z.string().min(1),
+          quantity: z.number().int().min(0),
+          replace_cart: z.boolean().optional()
+        }),
+        execute: async (args) => {
+          const out = await callMcp('add_to_cart', args);
+          if (!out.isError) {
+            // Hard session budget check in code
+            const cart = out.data as { total?: number };
+            if (session.session_budget !== null && (cart.total ?? 0) > session.session_budget) {
+              // Roll back quantity if budget exceeded? Better: warn/report or let user adjust
+              return {
+                ...cart,
+                budget_exceeded: true,
+                code: 'BUDGET_EXCEEDED',
+                message: `Cart total ₹${cart.total} exceeds your stated limit of ₹${session.session_budget}.`
+              };
+            }
+            await updateSessionPreview(session.id, null, false, false);
+            onEvent({ type: 'cart-updated' });
+          }
+          return out.data;
+        }
+      }),
+
+      view_cart: tool({
+        description: 'View current cart items, total, ETA, and budget warning.',
+        inputSchema: z.object({}),
+        execute: async () => {
+          const out = await callMcp('view_cart', {});
+          return out.data;
+        }
+      }),
+
+      preview_order: tool({
+        description: 'Preview order and generate a confirmation_id before asking the user to confirm.',
+        inputSchema: z.object({}),
+        execute: async () => {
+          const out = await callMcp('preview_order', {});
+          if (!out.isError) {
+            const p = out.data as { confirmation_id: string; high_value: boolean; total: number };
+            if (session.session_budget !== null && p.total > session.session_budget) {
+              return {
+                code: 'BUDGET_EXCEEDED',
+                message: `Order total ₹${p.total} exceeds your stated limit of ₹${session.session_budget}.`,
+                suggestion: 'Remove items or choose a cheaper dish within budget.'
+              };
+            }
+            await updateSessionPreview(session.id, p.confirmation_id, Boolean(p.high_value), false);
+          }
+          return out.data;
+        }
+      }),
+
+      place_order: tool({
+        description: 'Place the order after preview_order was shown in an earlier turn and the user clearly confirmed.',
+        inputSchema: z.object({
+          confirmation_id: z.string().optional(),
+          confirm_high_value: z.boolean().optional()
+        }),
+        execute: async (args) => {
+          // Guardrail 8 enforced in code outside the model
+          if (!priorPreviewId) {
+            return {
+              code: 'CONFIRMATION_GATE_BLOCKED',
+              message: 'No preview from an earlier turn exists. Show preview_order first and wait for user confirmation.',
+              suggestion: 'Call preview_order, present the summary to the user, and wait for their yes.'
+            };
+          }
+          if (!userSaidClearYes) {
+            return {
+              code: 'CONFIRMATION_GATE_BLOCKED',
+              message: 'The user has not given an unambiguous "yes" to place the order.',
+              suggestion: 'Apply any requested changes or ask for a clear yes before calling place_order.'
+            };
+          }
+          if (priorPreviewHighValue && !priorHighValueFirstYes) {
+            priorHighValueFirstYes = true;
+            await updateSessionPreview(session.id, priorPreviewId, true, true);
+            return {
+              code: 'HIGH_VALUE_SECOND_YES_REQUIRED',
+              message: 'Order total is above ₹2,000 and requires a second explicit "yes" from the user.',
+              suggestion: 'Ask the user to confirm once more that they want to proceed with this order above ₹2,000.'
+            };
+          }
+
+          const out = await callMcp('place_order', {
+            confirmation_id: args.confirmation_id ?? priorPreviewId,
+            confirm_high_value: priorPreviewHighValue ? true : args.confirm_high_value
+          });
+          if (!out.isError) {
+            await updateSessionPreview(session.id, null, false, false);
+            onEvent({ type: 'cart-updated' });
+          }
+          return out.data;
+        }
+      }),
+
+      track_order: tool({
+        description: 'Track an order status by order_id.',
+        inputSchema: z.object({
+          order_id: z.string().min(1)
+        }),
+        execute: async (args) => {
+          return (await callMcp('track_order', args)).data;
+        }
+      }),
+
+      cancel_order: tool({
+        description: 'Cancel an order if PLACED or ACCEPTED.',
+        inputSchema: z.object({
+          order_id: z.string().min(1)
+        }),
+        execute: async (args) => {
+          return (await callMcp('cancel_order', args)).data;
+        }
+      })
+    };
+
+    const modelName = env.LLM_MODEL || 'gemini-2.5-flash';
+    const model = google(modelName);
+    const systemPrompt = buildGenieSystemPrompt(user, session);
+
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = streamText({
+          model,
+          system: systemPrompt,
+          messages,
+          tools: mcpTools,
+          stopWhen: stepCountIs(8),
+          prepareStep: ({ stepNumber }) => (stepNumber >= 6 ? { activeTools: [] } : {}),
+          maxRetries: 1
+        });
+
+        for await (const part of result.fullStream) {
+          if (part.type === 'text-delta') {
+            onEvent({ type: 'text-delta', text: part.text });
+          } else if (part.type === 'tool-call') {
+            onEvent({
+              type: 'tool-call',
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              input: part.input
+            });
+          } else if (part.type === 'tool-result') {
+            const outObj = part.output as { code?: string } | null;
+            onEvent({
+              type: 'tool-result',
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              output: part.output,
+              isError: Boolean(outObj && typeof outObj === 'object' && 'code' in outObj && outObj.code)
+            });
+          } else if (part.type === 'error') {
+            throw part.error;
+          }
+        }
+        const usage = await result.totalUsage;
+        const steps = await result.steps;
+        onEvent({
+          type: 'usage',
+          inputTokens: usage.inputTokens ?? 0,
+          outputTokens: usage.outputTokens ?? 0,
+          totalTokens: usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
+          requestsUsed: steps.length
+        });
+        onEvent({ type: 'done' });
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < 2 && isRetryableLlmError(err)) {
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+        break;
+      }
+    }
+
+    const errMsg = lastErr instanceof Error ? lastErr.message : 'LLM request failed.';
+    onEvent({
+      type: 'error',
+      code: isRetryableLlmError(lastErr) ? 'LLM_RATE_LIMITED' : 'LLM_ERROR',
+      message: `Genie could not complete your request (${errMsg}). Please try again.`
+    });
+  } finally {
+    await mcpClient.close();
+  }
+}

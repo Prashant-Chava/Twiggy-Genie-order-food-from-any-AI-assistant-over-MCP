@@ -1,0 +1,525 @@
+import { useEffect, useState } from 'react';
+import { apiFetch, type CartState, type UserProfile } from './api';
+
+const CITIES: Record<string, { lat: number; lng: number }> = {
+  Bengaluru: { lat: 12.9716, lng: 77.5946 },
+  Mumbai: { lat: 19.076, lng: 72.8777 },
+  Delhi: { lat: 28.6139, lng: 77.209 },
+  Hyderabad: { lat: 17.385, lng: 78.4867 },
+  Chennai: { lat: 13.0827, lng: 80.2707 },
+  Pune: { lat: 18.5204, lng: 73.8567 }
+};
+
+const ALLERGENS = ['peanut', 'tree_nut', 'dairy', 'gluten', 'soy', 'egg', 'shellfish'];
+
+interface ToolTrace {
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+  output?: unknown;
+  isError?: boolean;
+}
+
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  traces?: ToolTrace[];
+}
+
+export function App() {
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem('tg_token'));
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [view, setView] = useState<'chat' | 'profile'>('chat');
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Auth form
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('Guest');
+  const [diet, setDiet] = useState<UserProfile['diet']>('veg');
+  const [allergens, setAllergens] = useState<string[]>([]);
+  const [city, setCity] = useState('Bengaluru');
+  const [addressLabel, setAddressLabel] = useState('City Center');
+  const [defaultBudget, setDefaultBudget] = useState<string>('500');
+
+  // Chat & cart
+  const [sessionId, setSessionId] = useState<string | undefined>(undefined);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [cart, setCart] = useState<CartState | null>(null);
+  const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+
+  const loadProfileAndCart = async (tok: string) => {
+    try {
+      const [p, c] = await Promise.all([
+        apiFetch<UserProfile>('/api/profile', tok),
+        apiFetch<CartState>('/api/cart', tok)
+      ]);
+      setUser(p);
+      setName(p.name);
+      setDiet(p.diet);
+      setAllergens(p.allergens);
+      setCity(p.city);
+      setAddressLabel(p.address_label);
+      setDefaultBudget(p.default_budget ? String(p.default_budget) : '');
+      setCart(c);
+    } catch {
+      localStorage.removeItem('tg_token');
+      setToken(null);
+      setUser(null);
+    }
+  };
+
+  useEffect(() => {
+    if (token) {
+      void loadProfileAndCart(token);
+    }
+  }, [token]);
+
+  const refreshCart = async () => {
+    if (!token) return;
+    const c = await apiFetch<CartState>('/api/cart', token);
+    setCart(c);
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    try {
+      if (authMode === 'login') {
+        const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/login', null, {
+          method: 'POST',
+          body: JSON.stringify({ email, password })
+        });
+        localStorage.setItem('tg_token', res.token);
+        setToken(res.token);
+        setUser(res.user);
+      } else {
+        const coords = CITIES[city] ?? CITIES.Bengaluru!;
+        const res = await apiFetch<{ token: string; user: UserProfile }>('/api/auth/signup', null, {
+          method: 'POST',
+          body: JSON.stringify({
+            email,
+            password,
+            name,
+            diet,
+            allergens,
+            city,
+            address_label: addressLabel,
+            lat: coords.lat,
+            lng: coords.lng,
+            default_budget: defaultBudget ? Number(defaultBudget) : null
+          })
+        });
+        localStorage.setItem('tg_token', res.token);
+        setToken(res.token);
+        setUser(res.user);
+      }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Authentication failed');
+    }
+  };
+
+  const handleLogout = async () => {
+    if (token) {
+      try {
+        await apiFetch('/api/auth/logout', token, { method: 'POST' });
+      } catch {
+        // ignore
+      }
+    }
+    localStorage.removeItem('tg_token');
+    setToken(null);
+    setUser(null);
+    setCart(null);
+    setMessages([]);
+    setSessionId(undefined);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    const coords = CITIES[city] ?? CITIES.Bengaluru!;
+    const updated = await apiFetch<UserProfile>('/api/profile', token, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name,
+        diet,
+        allergens,
+        city,
+        address_label: addressLabel,
+        lat: coords.lat,
+        lng: coords.lng,
+        default_budget: defaultBudget ? Number(defaultBudget) : null
+      })
+    });
+    setUser(updated);
+    setView('chat');
+  };
+
+  const toggleAllergen = (a: string) => {
+    setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
+  };
+
+  const sendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !input.trim() || streaming) return;
+
+    const userMsg: ChatMessage = { role: 'user', content: input.trim() };
+    const history = [...messages, userMsg];
+    setMessages([...history, { role: 'assistant', content: '', traces: [] }]);
+    setInput('');
+    setStreaming(true);
+
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          sessionId,
+          messages: history.map((m) => ({ role: m.role, content: m.content }))
+        })
+      });
+
+      if (!res.ok || !res.body) {
+        throw new Error(`Chat request failed (${res.status})`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() ?? '';
+
+        for (const chunk of chunks) {
+          if (!chunk.startsWith('data: ')) continue;
+          const ev = JSON.parse(chunk.slice(6)) as {
+            type: string;
+            sessionId?: string;
+            text?: string;
+            toolCallId?: string;
+            toolName?: string;
+            input?: unknown;
+            output?: unknown;
+            isError?: boolean;
+            message?: string;
+          };
+
+          if (ev.type === 'session' && ev.sessionId) {
+            setSessionId(ev.sessionId);
+          } else if (ev.type === 'text-delta' && ev.text) {
+            setMessages((prev) => {
+              const copy = [...prev];
+              const last = copy[copy.length - 1];
+              if (last?.role === 'assistant') {
+                copy[copy.length - 1] = { ...last, content: last.content + ev.text };
+              }
+              return copy;
+            });
+          } else if (ev.type === 'tool-call' && ev.toolCallId && ev.toolName) {
+            setMessages((prev) => {
+              const copy = [...prev];
+              const last = copy[copy.length - 1];
+              if (last?.role === 'assistant') {
+                const traces = [...(last.traces ?? []), { toolCallId: ev.toolCallId!, toolName: ev.toolName!, input: ev.input }];
+                copy[copy.length - 1] = { ...last, traces };
+              }
+              return copy;
+            });
+          } else if (ev.type === 'tool-result' && ev.toolCallId) {
+            setMessages((prev) => {
+              const copy = [...prev];
+              const last = copy[copy.length - 1];
+              if (last?.role === 'assistant') {
+                const traces = (last.traces ?? []).map((t) =>
+                  t.toolCallId === ev.toolCallId ? { ...t, output: ev.output, isError: ev.isError } : t
+                );
+                copy[copy.length - 1] = { ...last, traces };
+              }
+              return copy;
+            });
+          } else if (ev.type === 'cart-updated') {
+            void refreshCart();
+          } else if (ev.type === 'error') {
+            setMessages((prev) => {
+              const copy = [...prev];
+              const last = copy[copy.length - 1];
+              if (last?.role === 'assistant') {
+                copy[copy.length - 1] = { ...last, content: last.content || (ev.message ?? 'Error occurred.') };
+              }
+              return copy;
+            });
+          }
+        }
+      }
+    } catch (err) {
+      setMessages((prev) => {
+        const copy = [...prev];
+        const last = copy[copy.length - 1];
+        if (last?.role === 'assistant') {
+          copy[copy.length - 1] = {
+            ...last,
+            content: err instanceof Error ? err.message : 'Failed to reach Genie.'
+          };
+        }
+        return copy;
+      });
+    } finally {
+      setStreaming(false);
+      void refreshCart();
+    }
+  };
+
+  if (!token || !user) {
+    return (
+      <div>
+        <div className="topbar">
+          <div className="brand">
+            <span className="brand-dot" />
+            Twiggy Genie
+          </div>
+        </div>
+        <form className="auth-wrap" onSubmit={handleAuthSubmit}>
+          <h2 style={{ marginTop: 0 }}>{authMode === 'login' ? 'Log in to Twiggy Genie' : 'Create your Twiggy account'}</h2>
+          <div className="field">
+            <label>Email</label>
+            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Password</label>
+            <input type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </div>
+          {authMode === 'signup' && (
+            <>
+              <div className="field">
+                <label>Name</label>
+                <input value={name} onChange={(e) => setName(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>City</label>
+                <select value={city} onChange={(e) => setCity(e.target.value)}>
+                  {Object.keys(CITIES).map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Address</label>
+                <input value={addressLabel} onChange={(e) => setAddressLabel(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Diet</label>
+                <select value={diet} onChange={(e) => setDiet(e.target.value as UserProfile['diet'])}>
+                  <option value="veg">Veg</option>
+                  <option value="jain">Jain</option>
+                  <option value="eggetarian">Eggetarian</option>
+                  <option value="nonveg">Non-Veg</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Allergens</label>
+                <div className="pill-row">
+                  {ALLERGENS.map((a) => (
+                    <span
+                      key={a}
+                      className={`pill ${allergens.includes(a) ? 'active' : ''}`}
+                      onClick={() => toggleAllergen(a)}
+                    >
+                      {a}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="field">
+                <label>Default Budget (₹)</label>
+                <input type="number" min={1} value={defaultBudget} onChange={(e) => setDefaultBudget(e.target.value)} />
+              </div>
+            </>
+          )}
+          {authError && <div className="error-text">{authError}</div>}
+          <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
+            <button type="submit" className="primary" style={{ flex: 1 }}>
+              {authMode === 'login' ? 'Log in' : 'Sign up'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthError(null);
+                setAuthMode(authMode === 'login' ? 'signup' : 'login');
+              }}
+            >
+              {authMode === 'login' ? 'Need an account?' : 'Have an account?'}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="topbar">
+        <div className="brand">
+          <span className="brand-dot" />
+          Twiggy Genie
+          <span className="muted">({user.city} · {user.diet})</span>
+        </div>
+        <div className="nav-actions">
+          <button onClick={() => setView(view === 'chat' ? 'profile' : 'chat')}>
+            {view === 'chat' ? 'Profile' : 'Back to Chat'}
+          </button>
+          <button onClick={handleLogout}>Log out</button>
+        </div>
+      </div>
+
+      {view === 'profile' ? (
+        <form className="profile-wrap" onSubmit={handleSaveProfile}>
+          <h2 style={{ marginTop: 0 }}>Your Profile</h2>
+          <div className="field">
+            <label>Name</label>
+            <input value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>City</label>
+            <select value={city} onChange={(e) => setCity(e.target.value)}>
+              {Object.keys(CITIES).map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Address</label>
+            <input value={addressLabel} onChange={(e) => setAddressLabel(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Diet</label>
+            <select value={diet} onChange={(e) => setDiet(e.target.value as UserProfile['diet'])}>
+              <option value="veg">Veg</option>
+              <option value="jain">Jain</option>
+              <option value="eggetarian">Eggetarian</option>
+              <option value="nonveg">Non-Veg</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Allergens</label>
+            <div className="pill-row">
+              {ALLERGENS.map((a) => (
+                <span
+                  key={a}
+                  className={`pill ${allergens.includes(a) ? 'active' : ''}`}
+                  onClick={() => toggleAllergen(a)}
+                >
+                  {a}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <label>Default Budget (₹)</label>
+            <input type="number" min={1} value={defaultBudget} onChange={(e) => setDefaultBudget(e.target.value)} />
+          </div>
+          <button type="submit" className="primary">Save Profile</button>
+        </form>
+      ) : (
+        <div className="layout">
+          <div className="chat-pane">
+            <div className="messages">
+              {messages.length === 0 && (
+                <div className="muted">
+                  Ask Genie to find dishes or place an order. Try: "order something spicy under 300 that arrives in 30 minutes".
+                </div>
+              )}
+              {messages.map((m, idx) => (
+                <div key={idx} className={`msg ${m.role}`}>
+                  {m.traces && m.traces.length > 0 && (
+                    <div className="trace-list">
+                      {m.traces.map((t) => {
+                        const open = Boolean(expandedTraces[t.toolCallId]);
+                        return (
+                          <div key={t.toolCallId} className={`trace-item ${t.isError ? 'err' : ''}`}>
+                            <div
+                              className="trace-header"
+                              style={{ cursor: 'pointer' }}
+                              onClick={() =>
+                                setExpandedTraces((p) => ({ ...p, [t.toolCallId]: !p[t.toolCallId] }))
+                              }
+                            >
+                              <span>⚡ {t.toolName}</span>
+                              <span>{t.output === undefined ? 'running...' : t.isError ? 'error' : open ? 'hide' : 'view'}</span>
+                            </div>
+                            {open && (
+                              <pre className="trace-body">
+                                {JSON.stringify({ input: t.input, output: t.output }, null, 2)}
+                              </pre>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div>{m.content || (streaming && idx === messages.length - 1 ? '...' : '')}</div>
+                </div>
+              ))}
+            </div>
+
+            <form className="composer" onSubmit={sendMessage}>
+              <input
+                placeholder="Ask Genie what you'd like to eat..."
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                disabled={streaming}
+              />
+              <button type="submit" className="primary" disabled={streaming || !input.trim()}>
+                {streaming ? 'Thinking...' : 'Send'}
+              </button>
+            </form>
+          </div>
+
+          <div className="side-pane">
+            <div className="card">
+              <h3>Live Cart</h3>
+              {!cart || cart.items.length === 0 ? (
+                <div className="muted">Your cart is empty.</div>
+              ) : (
+                <>
+                  <div className="muted" style={{ marginBottom: 8 }}>{cart.restaurant_name}</div>
+                  {cart.items.map((it) => (
+                    <div key={it.dish_id} className="cart-row">
+                      <span>{it.name} × {it.quantity}</span>
+                      <span>₹{it.line_total}</span>
+                    </div>
+                  ))}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontWeight: 600 }}>
+                    <span>Total</span>
+                    <span>₹{cart.total}</span>
+                  </div>
+                  {cart.estimated_eta_minutes !== null && (
+                    <div className="muted" style={{ marginTop: 4 }}>ETA ~{cart.estimated_eta_minutes} min</div>
+                  )}
+                  {cart.budget_warning && <div className="warn">{cart.budget_warning}</div>}
+                </>
+              )}
+            </div>
+
+            <div className="card">
+              <h3>Active Constraints</h3>
+              <div className="muted">Diet: {user.diet}</div>
+              <div className="muted">Allergens: {user.allergens.length ? user.allergens.join(', ') : 'none'}</div>
+              <div className="muted">Default budget: {user.default_budget ? `₹${user.default_budget}` : 'none'}</div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
