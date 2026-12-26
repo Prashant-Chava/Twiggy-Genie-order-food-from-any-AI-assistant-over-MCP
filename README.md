@@ -2,7 +2,7 @@
 
 Order food from any AI assistant over **MCP** (Streamable HTTP) or through **Genie**, Twiggy's own streaming web chat agent.
 
-- **Live URL**: `<PENDING_DEPLOY_URL>` (deploy config in [render.yaml](render.yaml); DB hosted on Neon Postgres)
+- **Live URL**: https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com (Render Free Tier + Neon Postgres)
 - **Repository**: `https://github.com/Prashant-Chava/Twiggy-Genie-order-food-from-any-AI-assistant-over-MCP`
 - **Architecture**: See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
@@ -20,7 +20,7 @@ npm start
 ## Getting a Test Token (`curl`)
 
 ```bash
-curl -s -X POST http://localhost:3000/api/eval/token \
+curl -s -X POST https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -33,7 +33,7 @@ Returns `{"token":"..."}` (use the deployed URL in place of `http://localhost:30
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "http://localhost:3000/mcp",
+      "url": "https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com/mcp",
       "headers": {
         "Authorization": "Bearer <YOUR_TOKEN>"
       }
@@ -42,7 +42,7 @@ Returns `{"token":"..."}` (use the deployed URL in place of `http://localhost:30
 }
 ```
 
-Or test interactively with MCP Inspector (`npx @modelcontextprotocol/inspector` → `Streamable HTTP` → `http://localhost:3000/mcp` + `Authorization: Bearer <token>`).
+Or test interactively with MCP Inspector (`npx @modelcontextprotocol/inspector` → `Streamable HTTP` → `https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com/mcp` + `Authorization: Bearer <token>`).
 
 ## Tests & Evals
 
