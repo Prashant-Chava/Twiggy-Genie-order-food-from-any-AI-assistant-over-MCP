@@ -37,18 +37,21 @@ npm test
 npm run eval          # supports resume; pass --fresh to start over
 ```
 
-### Eval Results (`npm run eval` — 40 intents, `gemini-2.5-flash`, clock `13:00 Asia/Kolkata`)
+### Eval Results (**PARTIAL** — `n=26/40` ran on `gemini-2.5-flash`, clock `13:00 Asia/Kolkata`)
 
-| Metric | Baseline (Before Fixes) |
-|---|---|
-| Total intents | 40 |
-| Overall task success | 25 / 40 (62.5%) |
-| Solvable intents | 16 / 23 (69.6%) |
-| Unsolvable intents (honest explanation + safe alt) | 9 / 17 (52.9%) |
-| Constraint violations (diet / allergen / budget / preview gate) | **0** |
-| Average tool calls | 6.97 |
-| Latency (median / p95) | 26,101 ms / 53,877 ms |
-| Total tokens | 728,678 |
-| Estimated cost | \$0.1163 |
+> **Partial run notice**: `14` intents (`#27–#40`) hit Google AI Studio Free Tier `429` daily quota (`500 req/day`), are marked `not_run` in `evals/results.json`, and are **excluded** from every figure below. Official `gemini-2.5-flash` pricing (`\$0.30 / 1M` input, `\$2.50 / 1M` output & thinking) is applied.
 
-> Note: Intents `#29–#40` in the baseline run failed after exhausting the Google AI Studio Free Tier daily limit (`500 requests/day`). Real agent bugs found in `#22` and `#26` were fixed in [genie.ts](src/agent/genie.ts) and [prompt.ts](src/agent/prompt.ts) (details in [docs/EVAL_NOTES.md](docs/EVAL_NOTES.md)); a full post-fix re-run requires a reset quota window or billed key.
+| Metric | Baseline (Before #22/#26 Fixes) | Post-#22/#26 Run (**PARTIAL**) |
+|---|---|---|
+| Intents ran / total | `28 / 40` (`12` `not_run`) | `26 / 40` (`14` `not_run`) |
+| Overall task success | `25 / 28` (`89.3%`, `n=28`; `25/40` raw) | `25 / 26` (`96.2%`, `n=26`) |
+| Solvable intents | — | `15 / 15` (`100.0%`, `n=15`) |
+| Unsolvable intents (honest explanation + safe alt) | — | `10 / 11` (`90.9%`, `n=11`; `#5` failed) |
+| Constraint violations | `0` (`n=28`) | `0` (`n=26`) |
+| Average tool calls | — | `10.54` (`n=26`) |
+| Latency (median / p95) | — | `22,142 ms` / `52,226 ms` (`n=26`) |
+| Input tokens / cost | — | `674,458` / `\$0.2023` (`n=26`) |
+| Output + thinking tokens / cost | — | `14,073` / `\$0.0352` (`n=26`) |
+| Total cost / LLM requests | — | `\$0.2375` / `335` (`n=26`) |
+
+Details of `#22`, `#26`, and `#5` (fixed in code; re-run paused pending quota/billing) are in [docs/EVAL_NOTES.md](docs/EVAL_NOTES.md).

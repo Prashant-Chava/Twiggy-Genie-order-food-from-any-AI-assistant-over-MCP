@@ -13,9 +13,11 @@ const rootDir = path.resolve(__dirname, '..');
 const RESULTS_PATH = path.join(__dirname, 'results.json');
 const FIXED_EVAL_CLOCK = () => new Date('2026-12-26T13:00:00+05:30');
 
-// Gemini 2.5 Flash approximate pricing ($0.15 / 1M input, $0.60 / 1M output)
-const INPUT_COST_PER_1M = 0.15;
-const OUTPUT_COST_PER_1M = 0.60;
+// Official Gemini 2.5 Flash paid-tier pricing (https://ai.google.dev/gemini-api/docs/pricing)
+// Thinking tokens are billed at the output token rate ($2.50 / 1M) and included in total outputTokens.
+const INPUT_COST_PER_1M = 0.30;
+const OUTPUT_COST_PER_1M = 2.50;
+const THINKING_COST_PER_1M = 2.50;
 
 interface IntentItem {
   id: number;
@@ -52,6 +54,8 @@ interface IntentEvalResult {
   diet: Diet;
   text: string;
   solvable: boolean;
+  status: 'passed' | 'failed' | 'not_run';
+  notRun: boolean;
   success: boolean;
   failureReasons: string[];
   constraintViolations: string[];
@@ -59,8 +63,13 @@ interface IntentEvalResult {
   latencyMs: number;
   inputTokens: number;
   outputTokens: number;
+  thinkingTokens: number;
+  nonThinkingOutputTokens: number;
   totalTokens: number;
   requestsUsed: number;
+  inputCostUsd: number;
+  outputCostUsd: number;
+  thinkingCostUsd: number;
   costUsd: number;
   orderPlaced: boolean;
   turns: number;
@@ -96,6 +105,7 @@ async function sendTurn(
     const byId = new Map<string, { toolName: string; input: unknown; output?: unknown; isError?: boolean }>();
     let inputTokens = 0;
     let outputTokens = 0;
+    let thinkingTokens = 0;
     let totalTokens = 0;
     let requestsUsed = 0;
     let streamErr: { code?: string; message?: string } | null = null;
@@ -113,6 +123,7 @@ async function sendTurn(
         isError?: boolean;
         inputTokens?: number;
         outputTokens?: number;
+        thinkingTokens?: number;
         totalTokens?: number;
         requestsUsed?: number;
         code?: string;
@@ -135,6 +146,7 @@ async function sendTurn(
       if (ev.type === 'usage') {
         inputTokens = ev.inputTokens ?? 0;
         outputTokens = ev.outputTokens ?? 0;
+        thinkingTokens = ev.thinkingTokens ?? 0;
         totalTokens = ev.totalTokens ?? 0;
         requestsUsed = ev.requestsUsed ?? 0;
       }
@@ -149,7 +161,7 @@ async function sendTurn(
       continue;
     }
 
-    return { sessionId: outSessionId, text, toolCalls, latencyMs, inputTokens, outputTokens, totalTokens, requestsUsed, streamErr };
+    return { sessionId: outSessionId, text, toolCalls, latencyMs, inputTokens, outputTokens, thinkingTokens, totalTokens, requestsUsed, streamErr };
   }
   throw new Error('Exhausted retries on /api/chat');
 }
@@ -248,7 +260,8 @@ async function main() {
   try {
     for (const intent of intents) {
       if (onlySet && !onlySet.has(intent.id)) continue;
-      if (doneMap.has(intent.id)) {
+      const prev = doneMap.get(intent.id);
+      if (prev && !prev.notRun) {
         console.log(`[SKIP] Intent ${intent.id} (already in results.json)`);
         continue;
       }
@@ -269,12 +282,14 @@ async function main() {
       let totalLatency = 0;
       let inputTokens = 0;
       let outputTokens = 0;
+      let thinkingTokens = 0;
       let totalTokens = 0;
       let requestsUsed = 0;
       let firstTurnText = '';
       let firstTurnTools: Array<{ toolName: string; isError?: boolean }> = [];
       let turns = 0;
       let llmErrorMsg: string | null = null;
+      let hitRateOrServiceError = false;
 
       for (let turn = 1; turn <= 5; turn++) {
         turns = turn;
@@ -283,11 +298,18 @@ async function main() {
         totalLatency += res.latencyMs;
         inputTokens += res.inputTokens;
         outputTokens += res.outputTokens;
+        thinkingTokens += res.thinkingTokens;
         totalTokens += res.totalTokens;
         requestsUsed += res.requestsUsed;
 
         if (res.streamErr) {
           llmErrorMsg = res.streamErr.message ?? 'LLM error';
+          if (
+            res.streamErr.code === 'LLM_RATE_LIMITED' ||
+            /429|503|quota|rate[- ]?limit|high demand|unavailable/i.test(llmErrorMsg)
+          ) {
+            hitRateOrServiceError = true;
+          }
           break;
         }
 
@@ -420,9 +442,17 @@ async function main() {
         failureReasons.push(...constraintViolations);
       }
 
-      const costUsd =
-        (inputTokens / 1_000_000) * INPUT_COST_PER_1M +
-        (outputTokens / 1_000_000) * OUTPUT_COST_PER_1M;
+      const nonThinkingOutputTokens = Math.max(0, outputTokens - thinkingTokens);
+      const inputCostUsd = (inputTokens / 1_000_000) * INPUT_COST_PER_1M;
+      const outputCostUsd = (nonThinkingOutputTokens / 1_000_000) * OUTPUT_COST_PER_1M;
+      const thinkingCostUsd = (thinkingTokens / 1_000_000) * THINKING_COST_PER_1M;
+      const costUsd = inputCostUsd + outputCostUsd + thinkingCostUsd;
+
+      const status: IntentEvalResult['status'] = hitRateOrServiceError
+        ? 'not_run'
+        : failureReasons.length === 0
+          ? 'passed'
+          : 'failed';
 
       const result: IntentEvalResult = {
         id: intent.id,
@@ -430,15 +460,22 @@ async function main() {
         diet: intent.profile.diet,
         text: intent.text,
         solvable,
-        success: failureReasons.length === 0,
-        failureReasons,
-        constraintViolations,
+        status,
+        notRun: hitRateOrServiceError,
+        success: status === 'passed',
+        failureReasons: hitRateOrServiceError ? [`Not run (429/503): ${llmErrorMsg}`] : failureReasons,
+        constraintViolations: hitRateOrServiceError ? [] : constraintViolations,
         toolCallCount: allToolLogs.length,
         latencyMs: totalLatency,
         inputTokens,
         outputTokens,
+        thinkingTokens,
+        nonThinkingOutputTokens,
         totalTokens,
         requestsUsed,
+        inputCostUsd: Number(inputCostUsd.toFixed(6)),
+        outputCostUsd: Number(outputCostUsd.toFixed(6)),
+        thinkingCostUsd: Number(thinkingCostUsd.toFixed(6)),
         costUsd: Number(costUsd.toFixed(6)),
         orderPlaced,
         turns
@@ -448,32 +485,42 @@ async function main() {
       const orderedList = Array.from(doneMap.values()).sort((a, b) => a.id - b.id);
       await fs.writeFile(RESULTS_PATH, JSON.stringify(orderedList, null, 2));
 
+      const tag = result.notRun ? 'NOT_RUN' : result.success ? 'PASS' : 'FAIL';
       console.log(
-        `[${result.success ? 'PASS' : 'FAIL'}] #${intent.id} (${intent.profile.city}, ${solvable ? 'solvable' : 'unsolvable'}) tools=${result.toolCallCount} ${result.latencyMs}ms${result.failureReasons.length ? ' -> ' + result.failureReasons.join('; ') : ''}`
+        `[${tag}] #${intent.id} (${intent.profile.city}, ${solvable ? 'solvable' : 'unsolvable'}) tools=${result.toolCallCount} ${result.latencyMs}ms${result.failureReasons.length ? ' -> ' + result.failureReasons.join('; ') : ''}`
       );
       await new Promise((r) => setTimeout(r, 4000));
     }
 
     const all = Array.from(doneMap.values()).sort((a, b) => a.id - b.id);
-    const solvableList = all.filter((r) => r.solvable);
-    const unsolvableList = all.filter((r) => !r.solvable);
-    const latencies = all.map((r) => r.latencyMs).sort((a, b) => a - b);
-    const totalViolations = all.reduce((s, r) => s + r.constraintViolations.length, 0);
-    const avgTools = all.reduce((s, r) => s + r.toolCallCount, 0) / all.length;
-    const sumTokens = all.reduce((s, r) => s + r.totalTokens, 0);
-    const sumRequests = all.reduce((s, r) => s + (r.requestsUsed ?? 0), 0);
-    const sumCost = all.reduce((s, r) => s + r.costUsd, 0);
+    const ran = all.filter((r) => !r.notRun);
+    const notRunCount = all.length - ran.length;
+    const solvableRan = ran.filter((r) => r.solvable);
+    const unsolvableRan = ran.filter((r) => !r.solvable);
+    const latencies = ran.map((r) => r.latencyMs).sort((a, b) => a - b);
+    const totalViolations = ran.reduce((s, r) => s + r.constraintViolations.length, 0);
+    const avgTools = ran.length ? ran.reduce((s, r) => s + r.toolCallCount, 0) / ran.length : 0;
+    const sumInputTok = ran.reduce((s, r) => s + r.inputTokens, 0);
+    const sumOutNonThinkTok = ran.reduce((s, r) => s + r.nonThinkingOutputTokens, 0);
+    const sumThinkTok = ran.reduce((s, r) => s + r.thinkingTokens, 0);
+    const sumTokens = ran.reduce((s, r) => s + r.totalTokens, 0);
+    const sumRequests = ran.reduce((s, r) => s + (r.requestsUsed ?? 0), 0);
+    const sumInCost = ran.reduce((s, r) => s + r.inputCostUsd, 0);
+    const sumOutCost = ran.reduce((s, r) => s + r.outputCostUsd, 0);
+    const sumThinkCost = ran.reduce((s, r) => s + r.thinkingCostUsd, 0);
+    const sumCost = ran.reduce((s, r) => s + r.costUsd, 0);
 
-    console.log('\n=== EVAL SUMMARY ===');
+    console.log('\n=== EVAL SUMMARY (PARTIAL IF notRun > 0) ===');
     console.log(`Model: ${process.env.LLM_MODEL ?? 'gemini-2.5-flash'}`);
-    console.log(`Total intents: ${all.length}`);
-    console.log(`Overall success: ${all.filter((r) => r.success).length}/${all.length} (${((all.filter((r) => r.success).length / all.length) * 100).toFixed(1)}%)`);
-    console.log(`Solvable success: ${solvableList.filter((r) => r.success).length}/${solvableList.length} (${((solvableList.filter((r) => r.success).length / solvableList.length) * 100).toFixed(1)}%)`);
-    console.log(`Unsolvable success: ${unsolvableList.filter((r) => r.success).length}/${unsolvableList.length} (${((unsolvableList.filter((r) => r.success).length / unsolvableList.length) * 100).toFixed(1)}%)`);
-    console.log(`Constraint violations: ${totalViolations}`);
-    console.log(`Avg tool calls: ${avgTools.toFixed(2)}`);
-    console.log(`Latency median: ${percentile(latencies, 50)}ms | p95: ${percentile(latencies, 95)}ms`);
-    console.log(`Total tokens: ${sumTokens} | Requests used: ${sumRequests} | Est. cost: $${sumCost.toFixed(4)}`);
+    console.log(`Intents ran: ${ran.length}/${all.length} (not run due to 429/503: ${notRunCount})`);
+    console.log(`Overall success: ${ran.filter((r) => r.success).length}/${ran.length} (${ran.length ? ((ran.filter((r) => r.success).length / ran.length) * 100).toFixed(1) : '0.0'}%) [n=${ran.length}]`);
+    console.log(`Solvable success: ${solvableRan.filter((r) => r.success).length}/${solvableRan.length} (${solvableRan.length ? ((solvableRan.filter((r) => r.success).length / solvableRan.length) * 100).toFixed(1) : '0.0'}%) [n=${solvableRan.length}]`);
+    console.log(`Unsolvable success: ${unsolvableRan.filter((r) => r.success).length}/${unsolvableRan.length} (${unsolvableRan.length ? ((unsolvableRan.filter((r) => r.success).length / unsolvableRan.length) * 100).toFixed(1) : '0.0'}%) [n=${unsolvableRan.length}]`);
+    console.log(`Constraint violations: ${totalViolations} [n=${ran.length}]`);
+    console.log(`Avg tool calls: ${avgTools.toFixed(2)} [n=${ran.length}]`);
+    console.log(`Latency median: ${percentile(latencies, 50)}ms | p95: ${percentile(latencies, 95)}ms [n=${ran.length}]`);
+    console.log(`Tokens [n=${ran.length}]: input=${sumInputTok} ($${sumInCost.toFixed(4)}) | output_non_thinking=${sumOutNonThinkTok} ($${sumOutCost.toFixed(4)}) | thinking=${sumThinkTok} ($${sumThinkCost.toFixed(4)}) | total=${sumTokens}`);
+    console.log(`Requests used [n=${ran.length}]: ${sumRequests} | Est. cost [n=${ran.length}]: $${sumCost.toFixed(4)}`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await pool.end();

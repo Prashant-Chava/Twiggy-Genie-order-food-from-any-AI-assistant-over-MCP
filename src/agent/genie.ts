@@ -19,7 +19,7 @@ export type GenieStreamEvent =
   | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
   | { type: 'tool-result'; toolCallId: string; toolName: string; output: unknown; isError?: boolean }
   | { type: 'cart-updated' }
-  | { type: 'usage'; inputTokens: number; outputTokens: number; totalTokens: number; requestsUsed: number }
+  | { type: 'usage'; inputTokens: number; outputTokens: number; thinkingTokens: number; totalTokens: number; requestsUsed: number }
   | { type: 'error'; code: string; message: string }
   | { type: 'done' };
 
@@ -282,8 +282,10 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           maxRetries: 1
         });
 
+        let emittedText = '';
         for await (const part of result.fullStream) {
           if (part.type === 'text-delta') {
+            emittedText += part.text;
             onEvent({ type: 'text-delta', text: part.text });
           } else if (part.type === 'tool-call') {
             onEvent({
@@ -307,12 +309,50 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
         }
         const usage = await result.totalUsage;
         const steps = await result.steps;
+        let inTok = usage.inputTokens ?? 0;
+        let outTok = usage.outputTokens ?? 0;
+        let thinkTok = usage.outputTokenDetails?.reasoningTokens ?? usage.reasoningTokens ?? 0;
+        let reqCount = steps.length;
+
+        // Fallback: if tool steps finished with no text emitted, run one tool-free summary turn
+        if (!emittedText.trim()) {
+          const resp = await result.response;
+          const summaryStream = streamText({
+            model,
+            system: systemPrompt,
+            messages: [
+              ...messages,
+              ...resp.messages,
+              {
+                role: 'user',
+                content:
+                  'Please provide a concise text response summarizing what you found from the tools above, or explain why nothing matched and offer the closest safe alternative.'
+              }
+            ],
+            maxRetries: 1
+          });
+          for await (const part of summaryStream.fullStream) {
+            if (part.type === 'text-delta') {
+              emittedText += part.text;
+              onEvent({ type: 'text-delta', text: part.text });
+            } else if (part.type === 'error') {
+              throw part.error;
+            }
+          }
+          const sumUsage = await summaryStream.totalUsage;
+          inTok += sumUsage.inputTokens ?? 0;
+          outTok += sumUsage.outputTokens ?? 0;
+          thinkTok += sumUsage.outputTokenDetails?.reasoningTokens ?? sumUsage.reasoningTokens ?? 0;
+          reqCount += 1;
+        }
+
         onEvent({
           type: 'usage',
-          inputTokens: usage.inputTokens ?? 0,
-          outputTokens: usage.outputTokens ?? 0,
-          totalTokens: usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
-          requestsUsed: steps.length
+          inputTokens: inTok,
+          outputTokens: outTok,
+          thinkingTokens: thinkTok,
+          totalTokens: inTok + outTok,
+          requestsUsed: reqCount
         });
         onEvent({ type: 'done' });
         return;

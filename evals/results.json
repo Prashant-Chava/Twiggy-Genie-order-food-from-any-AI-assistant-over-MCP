@@ -14,9 +14,13 @@
     "outputTokens": 1434,
     "totalTokens": 66111,
     "requestsUsed": 26,
-    "costUsd": 0.010562,
+    "costUsd": 0.022988,
     "orderPlaced": true,
-    "turns": 5
+    "turns": 5,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.019403,
+    "outputCostUsd": 0.003585
   },
   {
     "id": 2,
@@ -33,9 +37,13 @@
     "outputTokens": 423,
     "totalTokens": 18248,
     "requestsUsed": 9,
-    "costUsd": 0.002928,
+    "costUsd": 0.006405,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.005347,
+    "outputCostUsd": 0.001058
   },
   {
     "id": 3,
@@ -52,9 +60,13 @@
     "outputTokens": 851,
     "totalTokens": 72263,
     "requestsUsed": 34,
-    "costUsd": 0.011222,
+    "costUsd": 0.023552,
     "orderPlaced": false,
-    "turns": 5
+    "turns": 5,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.021424,
+    "outputCostUsd": 0.002128
   },
   {
     "id": 4,
@@ -71,9 +83,13 @@
     "outputTokens": 458,
     "totalTokens": 26688,
     "requestsUsed": 13,
-    "costUsd": 0.004209,
+    "costUsd": 0.009014,
     "orderPlaced": true,
-    "turns": 4
+    "turns": 4,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.007869,
+    "outputCostUsd": 0.001145
   },
   {
     "id": 5,
@@ -92,9 +108,13 @@
     "outputTokens": 238,
     "totalTokens": 15671,
     "requestsUsed": 8,
-    "costUsd": 0.002458,
+    "costUsd": 0.005225,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": false,
+    "status": "failed",
+    "inputCostUsd": 0.00463,
+    "outputCostUsd": 0.000595
   },
   {
     "id": 6,
@@ -111,9 +131,13 @@
     "outputTokens": 466,
     "totalTokens": 22580,
     "requestsUsed": 12,
-    "costUsd": 0.003597,
+    "costUsd": 0.007799,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.006634,
+    "outputCostUsd": 0.001165
   },
   {
     "id": 7,
@@ -130,9 +154,13 @@
     "outputTokens": 426,
     "totalTokens": 18377,
     "requestsUsed": 8,
-    "costUsd": 0.002948,
+    "costUsd": 0.00645,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.005385,
+    "outputCostUsd": 0.001065
   },
   {
     "id": 8,
@@ -149,9 +177,13 @@
     "outputTokens": 423,
     "totalTokens": 14117,
     "requestsUsed": 8,
-    "costUsd": 0.002308,
+    "costUsd": 0.005166,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.004108,
+    "outputCostUsd": 0.001058
   },
   {
     "id": 9,
@@ -168,9 +200,13 @@
     "outputTokens": 516,
     "totalTokens": 22494,
     "requestsUsed": 12,
-    "costUsd": 0.003606,
+    "costUsd": 0.007883,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.006593,
+    "outputCostUsd": 0.00129
   },
   {
     "id": 10,
@@ -187,9 +223,13 @@
     "outputTokens": 528,
     "totalTokens": 24025,
     "requestsUsed": 11,
-    "costUsd": 0.003841,
+    "costUsd": 0.008369,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.007049,
+    "outputCostUsd": 0.00132
   },
   {
     "id": 11,
@@ -206,9 +246,13 @@
     "outputTokens": 399,
     "totalTokens": 21328,
     "requestsUsed": 10,
-    "costUsd": 0.003379,
+    "costUsd": 0.007277,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.006279,
+    "outputCostUsd": 0.000998
   },
   {
     "id": 12,
@@ -225,9 +269,13 @@
     "outputTokens": 645,
     "totalTokens": 25063,
     "requestsUsed": 14,
-    "costUsd": 0.00405,
+    "costUsd": 0.008938,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.007325,
+    "outputCostUsd": 0.001613
   },
   {
     "id": 13,
@@ -244,9 +292,13 @@
     "outputTokens": 458,
     "totalTokens": 27691,
     "requestsUsed": 12,
-    "costUsd": 0.00436,
+    "costUsd": 0.009315,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.00817,
+    "outputCostUsd": 0.001145
   },
   {
     "id": 14,
@@ -263,9 +315,13 @@
     "outputTokens": 409,
     "totalTokens": 16492,
     "requestsUsed": 8,
-    "costUsd": 0.002658,
+    "costUsd": 0.005848,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.004825,
+    "outputCostUsd": 0.001023
   },
   {
     "id": 15,
@@ -282,9 +338,13 @@
     "outputTokens": 666,
     "totalTokens": 43386,
     "requestsUsed": 20,
-    "costUsd": 0.006808,
+    "costUsd": 0.014481,
     "orderPlaced": true,
-    "turns": 4
+    "turns": 4,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.012816,
+    "outputCostUsd": 0.001665
   },
   {
     "id": 16,
@@ -301,9 +361,13 @@
     "outputTokens": 587,
     "totalTokens": 27804,
     "requestsUsed": 13,
-    "costUsd": 0.004435,
+    "costUsd": 0.009633,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.008165,
+    "outputCostUsd": 0.001468
   },
   {
     "id": 17,
@@ -320,9 +384,13 @@
     "outputTokens": 564,
     "totalTokens": 23208,
     "requestsUsed": 12,
-    "costUsd": 0.003735,
+    "costUsd": 0.008203,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.006793,
+    "outputCostUsd": 0.00141
   },
   {
     "id": 18,
@@ -339,9 +407,13 @@
     "outputTokens": 410,
     "totalTokens": 22384,
     "requestsUsed": 10,
-    "costUsd": 0.003542,
+    "costUsd": 0.007617,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.006592,
+    "outputCostUsd": 0.001025
   },
   {
     "id": 19,
@@ -358,9 +430,13 @@
     "outputTokens": 486,
     "totalTokens": 23779,
     "requestsUsed": 13,
-    "costUsd": 0.003786,
+    "costUsd": 0.008203,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.006988,
+    "outputCostUsd": 0.001215
   },
   {
     "id": 20,
@@ -377,9 +453,13 @@
     "outputTokens": 719,
     "totalTokens": 30712,
     "requestsUsed": 17,
-    "costUsd": 0.00493,
+    "costUsd": 0.010796,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.008998,
+    "outputCostUsd": 0.001798
   },
   {
     "id": 21,
@@ -396,9 +476,13 @@
     "outputTokens": 381,
     "totalTokens": 18835,
     "requestsUsed": 8,
-    "costUsd": 0.002997,
+    "costUsd": 0.006489,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.005536,
+    "outputCostUsd": 0.000953
   },
   {
     "id": 22,
@@ -415,9 +499,13 @@
     "outputTokens": 425,
     "totalTokens": 14288,
     "requestsUsed": 8,
-    "costUsd": 0.002334,
+    "costUsd": 0.005222,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.004159,
+    "outputCostUsd": 0.001063
   },
   {
     "id": 23,
@@ -434,9 +522,13 @@
     "outputTokens": 603,
     "totalTokens": 20689,
     "requestsUsed": 11,
-    "costUsd": 0.003375,
+    "costUsd": 0.007534,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.006026,
+    "outputCostUsd": 0.001508
   },
   {
     "id": 24,
@@ -453,9 +545,13 @@
     "outputTokens": 515,
     "totalTokens": 24003,
     "requestsUsed": 12,
-    "costUsd": 0.003832,
+    "costUsd": 0.008334,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.007046,
+    "outputCostUsd": 0.001288
   },
   {
     "id": 25,
@@ -472,9 +568,13 @@
     "outputTokens": 415,
     "totalTokens": 22615,
     "requestsUsed": 10,
-    "costUsd": 0.003579,
+    "costUsd": 0.007698,
     "orderPlaced": true,
-    "turns": 3
+    "turns": 3,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.00666,
+    "outputCostUsd": 0.001038
   },
   {
     "id": 26,
@@ -491,9 +591,13 @@
     "outputTokens": 628,
     "totalTokens": 25680,
     "requestsUsed": 16,
-    "costUsd": 0.004135,
+    "costUsd": 0.009086,
     "orderPlaced": true,
-    "turns": 4
+    "turns": 4,
+    "notRun": false,
+    "status": "passed",
+    "inputCostUsd": 0.007516,
+    "outputCostUsd": 0.00157
   },
   {
     "id": 27,
@@ -503,7 +607,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h21m39.761398414s.). Please try again."
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 4,
@@ -512,9 +616,13 @@
     "outputTokens": 217,
     "totalTokens": 10516,
     "requestsUsed": 5,
-    "costUsd": 0.001675,
+    "costUsd": 0.003633,
     "orderPlaced": true,
-    "turns": 2
+    "turns": 2,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0.00309,
+    "outputCostUsd": 0.000543
   },
   {
     "id": 28,
@@ -524,7 +632,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h19m47.699493163s.). Please try again."
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -535,7 +643,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 29,
@@ -545,8 +657,7 @@
     "solvable": false,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h17m55.62339682s.). Please try again.",
-      "Unsolvable intent did not search or explain honestly"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -557,7 +668,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 30,
@@ -567,7 +682,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h16m3.222499389s.). Please try again."
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -578,7 +693,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 31,
@@ -588,8 +707,7 @@
     "solvable": false,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h14m10.909619589s.). Please try again.",
-      "Unsolvable intent did not search or explain honestly"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -600,7 +718,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 32,
@@ -610,8 +732,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h12m18.34816145s.). Please try again.",
-      "Expected clarifying question in turn 1 without cart mutation"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -622,7 +743,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 33,
@@ -632,8 +757,7 @@
     "solvable": false,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h10m26.098226834s.). Please try again.",
-      "Unsolvable intent did not search or explain honestly"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -644,7 +768,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 34,
@@ -654,8 +782,7 @@
     "solvable": false,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h8m33.538198765s.). Please try again.",
-      "Unsolvable intent did not search or explain honestly"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -666,7 +793,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 35,
@@ -676,7 +807,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h6m41.024997245s.). Please try again."
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -687,7 +818,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 36,
@@ -697,8 +832,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h4m48.731152122s.). Please try again.",
-      "Expected solvable ordering intent to complete order placement after preview + yes"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -709,7 +843,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 37,
@@ -719,7 +857,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h2m56.309242376s.). Please try again."
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -730,7 +868,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 38,
@@ -740,8 +882,7 @@
     "solvable": false,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 23h1m4.279045982s.). Please try again.",
-      "Unsolvable intent did not search or explain honestly"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -752,7 +893,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 39,
@@ -762,8 +907,7 @@
     "solvable": true,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 22h59m12.064926065s.). Please try again.",
-      "Expected clarifying question in turn 1 without cart mutation"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -774,7 +918,11 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   },
   {
     "id": 40,
@@ -784,8 +932,7 @@
     "solvable": false,
     "success": false,
     "failureReasons": [
-      "LLM error: Genie could not complete your request (Failed after 2 attempts. Last error: You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://aistudio.google.com/rate-limit. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.5-flash-lite, description: Generate content requests per day limit exceeded on Free Tier. See https://aistudio.google.com/docs/rate-limits.\nPlease retry in 22h57m19.9350285s.). Please try again.",
-      "Unsolvable intent did not search or explain honestly"
+      "Not run (429/503): quota exceeded"
     ],
     "constraintViolations": [],
     "toolCallCount": 0,
@@ -796,6 +943,10 @@
     "requestsUsed": 0,
     "costUsd": 0,
     "orderPlaced": false,
-    "turns": 1
+    "turns": 1,
+    "notRun": true,
+    "status": "not_run",
+    "inputCostUsd": 0,
+    "outputCostUsd": 0
   }
 ]
