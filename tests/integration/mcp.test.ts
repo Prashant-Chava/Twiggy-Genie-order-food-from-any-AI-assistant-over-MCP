@@ -401,4 +401,41 @@ describe('Adversarial MCP Server Tests (Real Streamable HTTP Client)', () => {
       }
     }
   });
+
+  it('rejects unknown exclude_allergens and merges known ones with profile allergens in search_restaurants', async () => {
+    const token = await getEvalToken(baseUrl, {
+      diet: 'veg',
+      allergens: ['peanut'],
+      city: 'Bengaluru'
+    });
+    const client = await createMcpClient(baseUrl, token);
+    try {
+      const bad = await client.callTool({
+        name: 'search_restaurants',
+        arguments: { exclude_allergens: ['sesame'] }
+      });
+      expect(bad.isError).toBe(true);
+      const badErr = parseToolResult(bad) as { code: string; suggestion: string };
+      expect(badErr.code).toBe('INVALID_INPUT');
+      expect(badErr.suggestion).toContain('peanut');
+
+      const noDairy = await client.callTool({
+        name: 'search_restaurants',
+        arguments: { query: 'Rasmalai', exclude_allergens: ['dairy'] }
+      });
+      expect(noDairy.isError).toBeFalsy();
+      const noDairyData = parseToolResult(noDairy) as { restaurants: unknown[] };
+      expect(noDairyData.restaurants).toHaveLength(0);
+
+      // Profile peanut allergen cannot be removed
+      const stillPeanut = await client.callTool({
+        name: 'search_restaurants',
+        arguments: { query: 'Peanut Chikki', exclude_allergens: ['dairy'] }
+      });
+      const stillPeanutData = parseToolResult(stillPeanut) as { restaurants: unknown[] };
+      expect(stillPeanutData.restaurants).toHaveLength(0);
+    } finally {
+      await client.close();
+    }
+  });
 });

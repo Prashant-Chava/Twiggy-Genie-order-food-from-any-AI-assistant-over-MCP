@@ -1,7 +1,7 @@
 import { pool } from '../db/pool.js';
 import { env } from '../config/env.js';
 import { AppError } from '../domain/errors.js';
-import { isDishSafeForUser, resolveEffectiveRestrictions } from '../domain/diet.js';
+import { isDishSafeForUser, resolveEffectiveRestrictions, validateAllergens } from '../domain/diet.js';
 import { calculateEtaMinutes, haversineKm } from '../domain/geo.js';
 import { isRestaurantOpen, systemClock, type Clock } from '../domain/hours.js';
 import {
@@ -88,7 +88,9 @@ export async function searchRestaurants(
   const input = parsed.data;
   const clock = ctx?.clock ?? systemClock;
   const speedKmh = ctx?.speedKmh ?? env.DELIVERY_SPEED_KMH;
-  const { diet, allergens } = resolveEffectiveRestrictions(user, ctx);
+  const extraExcluded = validateAllergens(input.exclude_allergens ?? []);
+  const { diet, allergens: baseAllergens } = resolveEffectiveRestrictions(user, ctx);
+  const allergens = Array.from(new Set([...baseAllergens, ...extraExcluded]));
 
   // Never select description
   const restRes = await pool.query<RestaurantRow>(

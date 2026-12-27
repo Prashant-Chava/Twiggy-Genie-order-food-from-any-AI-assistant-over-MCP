@@ -40,6 +40,7 @@ function computeCartHash(params: {
   restaurantId: string;
   items: Array<{ dish_id: string; unit_price: number; quantity: number }>;
   total: number;
+  addressLabel: string;
   lat: number;
   lng: number;
 }): string {
@@ -51,6 +52,7 @@ function computeCartHash(params: {
       .sort((a, b) => a.dish_id.localeCompare(b.dish_id))
       .map((i) => ({ dish_id: i.dish_id, unit_price: i.unit_price, quantity: i.quantity })),
     total: params.total,
+    addressLabel: params.addressLabel,
     lat: params.lat,
     lng: params.lng
   };
@@ -154,6 +156,7 @@ async function loadAndValidateCart(user: UserProfile, ctx?: OrderContext) {
     restaurantId: rest.id,
     items,
     total,
+    addressLabel: user.address_label,
     lat: user.lat,
     lng: user.lng
   });

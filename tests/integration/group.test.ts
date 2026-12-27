@@ -171,4 +171,90 @@ describe('Group Order: Share Link, Friend Constraints, Budget & Owner-Only Check
     });
     expect(placeRes.status).toBe(201);
   });
+
+  it('enforces both host and friend diet/allergens without leaking host allergies', async () => {
+    const hostToken = await (
+      await fetch(`${baseUrl}/api/eval/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 1000 })
+      })
+    ).json() as { token: string };
+
+    const linkRes = await fetch(`${baseUrl}/api/group`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${hostToken.token}` }
+    });
+    expect(linkRes.status).toBe(201);
+    const { token: groupToken } = (await linkRes.json()) as { token: string };
+
+    // Friend is nonveg with no allergies, browsing R001 (Chaat Hub 1)
+    const friendMenuRes = await fetch(
+      `${baseUrl}/api/group/${groupToken}/restaurants/R001/menu?diet=nonveg&allergens=`
+    );
+    expect(friendMenuRes.status).toBe(200);
+    const friendMenu = (await friendMenuRes.json()) as { dishes: Array<{ id: string }> };
+    const visibleIds = friendMenu.dishes.map((d) => d.id);
+    expect(visibleIds).not.toContain('D0010'); // peanut veg
+    expect(visibleIds).not.toContain('D0002'); // nonveg
+
+    // Friend restaurants search also hides host-unsafe dishes
+    const friendSearchRes = await fetch(
+      `${baseUrl}/api/group/${groupToken}/restaurants?diet=nonveg&allergens=&query=Chettinad%20Chicken`
+    );
+    expect(friendSearchRes.status).toBe(200);
+    const friendSearch = (await friendSearchRes.json()) as { restaurants: unknown[] };
+    expect(friendSearch.restaurants).toHaveLength(0);
+
+    // Peanut dish (D0010) rejected without revealing host's peanut allergy
+    const peanutAdd = await fetch(`${baseUrl}/api/group/${groupToken}/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        friend_name: 'Bob',
+        friend_diet: 'nonveg',
+        friend_allergens: [],
+        dish_id: 'D0010',
+        quantity: 1
+      })
+    });
+    expect(peanutAdd.status).toBe(400);
+    const peanutErr = (await peanutAdd.json()) as { message: string; suggestion: string };
+    expect(peanutErr.message.toLowerCase()).not.toContain('peanut');
+    expect(peanutErr.message.toLowerCase()).toContain('allowed in this group order');
+
+    // Nonveg dish (D0002) rejected
+    const nonvegAdd = await fetch(`${baseUrl}/api/group/${groupToken}/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        friend_name: 'Bob',
+        friend_diet: 'nonveg',
+        friend_allergens: [],
+        dish_id: 'D0002',
+        quantity: 1
+      })
+    });
+    expect(nonvegAdd.status).toBe(400);
+
+    // Host cart is unchanged (still empty)
+    const cartBefore = (await (
+      await fetch(`${baseUrl}/api/cart`, { headers: { Authorization: `Bearer ${hostToken.token}` } })
+    ).json()) as { items: unknown[] };
+    expect(cartBefore.items).toHaveLength(0);
+
+    // Safe veg non-peanut dish (D0001) still works
+    const safeAdd = await fetch(`${baseUrl}/api/group/${groupToken}/items`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        friend_name: 'Bob',
+        friend_diet: 'nonveg',
+        friend_allergens: [],
+        dish_id: 'D0001',
+        quantity: 1
+      })
+    });
+    expect(safeAdd.status).toBe(201);
+  });
 });

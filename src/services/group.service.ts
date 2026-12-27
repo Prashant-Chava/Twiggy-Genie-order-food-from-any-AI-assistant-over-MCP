@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { pool } from '../db/pool.js';
 import { AppError } from '../domain/errors.js';
-import { assertDishSafeForUser, validateAllergens } from '../domain/diet.js';
+import { assertDishSafeForUser, isDishSafeForUser, tightenDiet, validateAllergens } from '../domain/diet.js';
 import { isRestaurantOpen, systemClock, type Clock } from '../domain/hours.js';
 import {
   ALLERGENS,
@@ -27,6 +27,8 @@ interface GroupOwnerRow {
   expires_at: Date;
   owner_id: string;
   owner_name: string;
+  owner_diet: Diet;
+  owner_allergens: Allergen[];
   owner_city: string;
   owner_lat: number;
   owner_lng: number;
@@ -37,6 +39,7 @@ interface GroupOwnerRow {
 async function loadGroupOwner(token: string, clock: Clock = systemClock): Promise<GroupOwnerRow> {
   const res = await pool.query<GroupOwnerRow>(
     `SELECT g.token, g.expires_at, u.id AS owner_id, u.name AS owner_name,
+            u.diet AS owner_diet, u.allergens AS owner_allergens,
             u.city AS owner_city, u.lat AS owner_lat, u.lng AS owner_lng,
             u.address_label AS owner_address, u.default_budget AS owner_budget
      FROM group_carts g
@@ -147,8 +150,8 @@ function buildSyntheticFriendUser(
     id: group.owner_id,
     email: 'group-friend@local',
     name: 'Friend',
-    diet,
-    allergens,
+    diet: tightenDiet(group.owner_diet, diet),
+    allergens: Array.from(new Set([...group.owner_allergens, ...allergens])),
     city: group.owner_city,
     address_label: group.owner_address,
     lat: group.owner_lat,
@@ -253,6 +256,16 @@ export async function addFriendItemToGroupCart(
     jain_friendly: dish.jain_friendly,
     allergens: dish.allergens
   });
+
+  // Enforce host's diet & allergies without revealing host restrictions
+  if (!isDishSafeForUser(group.owner_diet, group.owner_allergens, dish)) {
+    throw new AppError(
+      400,
+      'INVALID_INPUT',
+      'This dish isn’t allowed in this group order.',
+      'Choose another dish from the menu.'
+    );
+  }
 
   const client = await pool.connect();
   try {

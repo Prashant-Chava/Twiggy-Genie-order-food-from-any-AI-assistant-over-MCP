@@ -30,6 +30,10 @@ catalogRouter.get('/', async (req, res, next) => {
       max_price_band: parseOptionalNumber(req.query.max_price_band),
       min_spice: parseOptionalNumber(req.query.min_spice),
       max_price: parseOptionalNumber(req.query.max_price),
+      exclude_allergens:
+        typeof req.query.exclude_allergens === 'string' && req.query.exclude_allergens.trim().length > 0
+          ? req.query.exclude_allergens.split(',').map((s) => s.trim()).filter(Boolean)
+          : undefined,
       open_only: parseOptionalBoolean(req.query.open_only),
       limit: parseOptionalNumber(req.query.limit)
     });

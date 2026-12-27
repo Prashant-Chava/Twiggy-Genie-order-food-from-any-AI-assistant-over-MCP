@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../../src/app.js';
 import { pool } from '../../src/db/pool.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { authenticateBearerToken, createEvalToken } from '../../src/services/auth.service.js';
@@ -153,5 +155,67 @@ describe('Commerce Filters, Cart, Lifecycle Simulator & Cancel Rules', () => {
 
     await tickOrderSimulator(15000, new Date(NOON_IST().getTime() + 80000));
     expect((await trackOrder(user, order2.order_id)).status).toBe('DELIVERED');
+  });
+
+  it('voids confirmation_id when address_label changes via PATCH /api/profile', async () => {
+    const app = createApp({ clock: NOON_IST });
+    const { token } = await createEvalToken({
+      diet: 'veg',
+      allergens: [],
+      city: 'Bengaluru',
+      budget: 1000
+    });
+    const addrUser = await authenticateBearerToken(token);
+    await addToCart(addrUser, { dish_id: 'D0001', quantity: 1 }, { clock: NOON_IST });
+    const prev = await previewOrder(addrUser, { clock: NOON_IST });
+
+    const patchRes = await request(app)
+      .patch('/api/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ address_label: 'Indiranagar 100ft Rd' });
+    expect(patchRes.status).toBe(200);
+
+    const updatedUser = await authenticateBearerToken(token);
+    await expect(
+      placeOrder(updatedUser, { confirmation_id: prev.confirmation_id }, { clock: NOON_IST })
+    ).rejects.toMatchObject({ code: 'CONFIRMATION_INVALID' });
+
+    const ordersAfterFail = await pool.query('SELECT id FROM orders WHERE user_id = $1', [addrUser.id]);
+    expect(ordersAfterFail.rows).toHaveLength(0);
+
+    const freshPrev = await previewOrder(updatedUser, { clock: NOON_IST });
+    const placed = await placeOrder(updatedUser, { confirmation_id: freshPrev.confirmation_id }, { clock: NOON_IST });
+    expect(placed.status).toBe('PLACED');
+    expect(placed.delivery_address).toBe('Indiranagar 100ft Rd');
+  });
+
+  it('rejects unknown exclude_allergens on GET /api/restaurants and adds known ones to profile allergens', async () => {
+    const app = createApp({ clock: NOON_IST });
+    const { token } = await createEvalToken({
+      diet: 'veg',
+      allergens: ['peanut'],
+      city: 'Bengaluru'
+    });
+
+    const bad = await request(app)
+      .get('/api/restaurants?exclude_allergens=sesame')
+      .set('Authorization', `Bearer ${token}`);
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('INVALID_INPUT');
+    expect(bad.body.suggestion).toContain('peanut');
+
+    // D0151 is Rasmalai (dairy, tree_nut) at R007
+    const withDairy = await request(app)
+      .get('/api/restaurants?query=Rasmalai&exclude_allergens=dairy')
+      .set('Authorization', `Bearer ${token}`);
+    expect(withDairy.status).toBe(200);
+    expect(withDairy.body.restaurants).toHaveLength(0);
+
+    // Still enforces profile's peanut allergen even when exclude_allergens=dairy is passed
+    const peanutQuery = await request(app)
+      .get('/api/restaurants?query=Peanut%20Chikki&exclude_allergens=dairy')
+      .set('Authorization', `Bearer ${token}`);
+    expect(peanutQuery.status).toBe(200);
+    expect(peanutQuery.body.restaurants).toHaveLength(0);
   });
 });

@@ -95,6 +95,93 @@ function stripNullish(obj: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== null && v !== undefined));
 }
 
+function isToolCallError(err: unknown): boolean {
+  const msg = formatErrorMessage(err).toLowerCase();
+  return (
+    msg.includes('tool choice is none') ||
+    msg.includes('tool call validation failed') ||
+    msg.includes('no such tool') ||
+    msg.includes('tool_use_failed') ||
+    msg.includes('called a tool')
+  );
+}
+
+function sanitizeReply(text: string, knownIds: readonly string[] = []): string {
+  const withoutConfirm = stripConfirmationIds(text, knownIds);
+  return withoutConfirm
+    .replace(/\s*\(\s*\b(?:D\d{4}|R\d{3})\b\s*\)/g, '')
+    .replace(/\b(?:D\d{4}|R\d{3})\b/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+function buildToolFallbackReply(
+  toolResults: Array<{ toolName: string; output: unknown }>
+): string {
+  const knownIds = Array.from(extractToolGroundings(toolResults).confirmationIds);
+
+  // 1. Last tool error or no_match message
+  for (let i = toolResults.length - 1; i >= 0; i -= 1) {
+    const out = toolResults[i]?.output as Record<string, unknown> | null;
+    if (!out || typeof out !== 'object') continue;
+    if (typeof out.code === 'string' && typeof out.message === 'string') {
+      const suggestion = typeof out.suggestion === 'string' ? ` ${out.suggestion}` : '';
+      return sanitizeReply(`${out.message}${suggestion}`, knownIds);
+    }
+    const noMatch = out.no_match as Record<string, unknown> | undefined;
+    if (noMatch && typeof noMatch === 'object' && typeof noMatch.message === 'string') {
+      return sanitizeReply(noMatch.message, knownIds);
+    }
+  }
+
+  // 2. Otherwise up to 3 dishes found (name, restaurant, price) and a question
+  const dishes: Array<{ name: string; restaurant: string; price: number }> = [];
+  for (const tr of toolResults) {
+    const out = tr.output as Record<string, unknown> | null;
+    if (!out || typeof out !== 'object') continue;
+    if (Array.isArray(out.restaurants)) {
+      for (const item of out.restaurants) {
+        if (!item || typeof item !== 'object') continue;
+        const r = item as Record<string, unknown>;
+        const restName = typeof r.name === 'string' ? r.name : '';
+        const matched = Array.isArray(r.matched_dishes) ? r.matched_dishes : [];
+        for (const dItem of matched) {
+          if (!dItem || typeof dItem !== 'object') continue;
+          const d = dItem as Record<string, unknown>;
+          if (typeof d.name === 'string' && typeof d.price === 'number' && restName) {
+            dishes.push({ name: d.name, restaurant: restName, price: d.price });
+            if (dishes.length >= 3) break;
+          }
+        }
+        if (dishes.length >= 3) break;
+      }
+    }
+    if (dishes.length >= 3) break;
+    if (Array.isArray(out.dishes) && out.restaurant && typeof out.restaurant === 'object') {
+      const restName = (out.restaurant as Record<string, unknown>).name;
+      if (typeof restName === 'string') {
+        for (const dItem of out.dishes) {
+          if (!dItem || typeof dItem !== 'object') continue;
+          const d = dItem as Record<string, unknown>;
+          if (typeof d.name === 'string' && typeof d.price === 'number') {
+            dishes.push({ name: d.name, restaurant: restName, price: d.price });
+            if (dishes.length >= 3) break;
+          }
+        }
+      }
+    }
+    if (dishes.length >= 3) break;
+  }
+
+  if (dishes.length > 0) {
+    const lines = dishes.map((d) => `- ${d.name} (${d.restaurant}, ₹${d.price})`);
+    return sanitizeReply(`${lines.join('\n')}\nWould you like to add any of these to your cart?`, knownIds);
+  }
+
+  // 3. Otherwise ask which dish the user wants
+  return sanitizeReply('Which dish would you like to order?', knownIds);
+}
+
 export async function runGenieTurn(params: RunGenieParams): Promise<void> {
   const { user, bearerToken, mcpUrl, messages, onEvent } = params;
   const lastMsg = messages[messages.length - 1];
@@ -323,6 +410,8 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
     let lastErr: unknown = null;
     let turnStarted = false;
     for (let attempt = 0; attempt < 3; attempt++) {
+      const toolResultsThisTurn: Array<{ toolName: string; output: unknown }> = [];
+      let emittedText = '';
       try {
         const result = streamText({
           model,
@@ -338,9 +427,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           maxRetries: 4
         });
 
-        const toolResultsThisTurn: Array<{ toolName: string; output: unknown }> = [];
         let lineBuffer = '';
-        let emittedText = '';
         const flushLineBuffer = (force: boolean) => {
           const idx = lineBuffer.lastIndexOf('\n');
           if (!force && idx === -1) return;
@@ -389,36 +476,11 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
         let thinkTok = usage.outputTokenDetails?.reasoningTokens ?? usage.reasoningTokens ?? 0;
         let reqCount = steps.length;
 
-        // Fallback: if tool steps finished with no text emitted, run one tool-free summary turn
+        // Fallback: if tool steps finished with no text emitted, build reply in code
         if (!emittedText.trim()) {
-          const resp = await result.response;
-          const summaryStream = streamText({
-            model,
-            system: systemPrompt,
-            messages: [
-              ...history,
-              ...resp.messages,
-              {
-                role: 'user',
-                content:
-                  'Please provide a concise text response summarizing what you found from the tools above, or explain why nothing matched and offer the closest safe alternative.'
-              }
-            ],
-            maxRetries: 3
-          });
-          for await (const part of summaryStream.fullStream) {
-            if (part.type === 'text-delta') {
-              emittedText += part.text;
-              onEvent({ type: 'text-delta', text: part.text });
-            } else if (part.type === 'error') {
-              throw part.error;
-            }
-          }
-          const sumUsage = await summaryStream.totalUsage;
-          inTok += sumUsage.inputTokens ?? 0;
-          outTok += sumUsage.outputTokens ?? 0;
-          thinkTok += sumUsage.outputTokenDetails?.reasoningTokens ?? sumUsage.reasoningTokens ?? 0;
-          reqCount += 1;
+          const fallback = buildToolFallbackReply(toolResultsThisTurn);
+          emittedText = fallback;
+          onEvent({ type: 'text-delta', text: fallback });
         }
 
         const turnMessages = (await result.response).messages;
@@ -443,6 +505,27 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
         return;
       } catch (err) {
         lastErr = err;
+        if (toolResultsThisTurn.length > 0 && isToolCallError(err) && !emittedText.trim()) {
+          const fallback = buildToolFallbackReply(toolResultsThisTurn);
+          onEvent({ type: 'text-delta', text: fallback });
+          await saveLastTurn(session.id, {
+            userText,
+            messages: [
+              { role: 'user', content: userText },
+              { role: 'assistant', content: fallback }
+            ]
+          });
+          onEvent({
+            type: 'usage',
+            inputTokens: 0,
+            outputTokens: 0,
+            thinkingTokens: 0,
+            totalTokens: 0,
+            requestsUsed: 1
+          });
+          onEvent({ type: 'done' });
+          return;
+        }
         if (!turnStarted && attempt < 2 && isRetryableLlmError(err)) {
           await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
           continue;
