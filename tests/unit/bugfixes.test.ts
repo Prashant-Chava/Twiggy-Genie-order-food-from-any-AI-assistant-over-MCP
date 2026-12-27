@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { isClearYes } from '../../src/agent/session.js';
-import { pool } from '../../src/db/pool.js';
 import { searchRestaurants } from '../../src/services/catalog.service.js';
 import { authenticateBearerToken, createEvalToken } from '../../src/services/auth.service.js';
 import {
@@ -36,21 +35,23 @@ describe('Bugfix TDD suite (Bugs 1-6)', () => {
     expect(good.ok).toBe(true);
   });
 
-  it('Bug 3: search_restaurants searches "biryani" across dish names in all open restaurants in user city', async () => {
-    const { token } = await createEvalToken({ diet: 'nonveg', allergens: [], city: 'Bengaluru' });
-    const user = await authenticateBearerToken(token);
-    const res = await searchRestaurants(
-      user,
-      { query: 'biryani', open_only: true, limit: 50 },
-      { clock: NOON_IST }
-    );
-    const dbMatch = await pool.query<{ id: string }>(
-      `SELECT DISTINCT r.id FROM restaurants r
-       JOIN dishes d ON d.restaurant_id = r.id
-       WHERE r.city = 'Bengaluru' AND r.is_open = true AND r.open_hours = '10:00-23:00'
-         AND (r.name ILIKE '%biryani%' OR r.cuisine ILIKE '%biryani%' OR d.name ILIKE '%biryani%')`
-    );
-    expect(res.restaurants.map((r) => r.id).sort()).toEqual(dbMatch.rows.map((r) => r.id).sort());
+  it('Bug 3: "biryani" searches dishes, never a dessert shop that only has it in its name', async () => {
+    const search = async (city: string) => {
+      const { token } = await createEvalToken({ diet: 'nonveg', allergens: [], city });
+      const user = await authenticateBearerToken(token);
+      return searchRestaurants(user, { query: 'biryani', veg: 'nonveg', limit: 50 }, { clock: NOON_IST });
+    };
+    const blr = await search('Bengaluru');
+    expect(blr.restaurants).toEqual([]);
+    expect(blr.no_match?.code).toBe('NOT_SERVED_IN_CITY');
+    expect(blr.no_match?.available_in_cities).toEqual(['Chennai', 'Hyderabad', 'Mumbai']);
+
+    const hyd = await search('Hyderabad');
+    expect(hyd.restaurants.length).toBeGreaterThan(0);
+    for (const d of hyd.restaurants.flatMap((r) => r.matched_dishes)) {
+      expect(d.name).toMatch(/biryani/i);
+      expect(d.veg_type).toBe('nonveg');
+    }
   });
 
   it('Bug 5: "place order" counts as clear yes; "ok order" does not', () => {

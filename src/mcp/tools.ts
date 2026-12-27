@@ -51,9 +51,20 @@ const SearchRestaurantsOutputSchema = z.object({
       is_open_now: z.boolean(),
       distance_km: z.number(),
       estimated_eta_minutes: z.number(),
-      matching_safe_dish_count: z.number()
+      matching_safe_dish_count: z.number(),
+      matched_dishes: z.array(
+        z.object({ id: z.string(), name: z.string(), veg_type: z.enum(['veg', 'egg', 'nonveg']), price: z.number() })
+      )
     })
-  )
+  ),
+  no_match: z
+    .object({
+      code: z.enum(['NOT_SERVED_IN_CITY', 'DIET_OR_ALLERGEN', 'CLOSED_NOW', 'OVER_BUDGET', 'OTHER_FILTERS']),
+      message: z.string(),
+      cheapest_price: z.number().optional(),
+      available_in_cities: z.array(z.string()).optional()
+    })
+    .optional()
 });
 
 const GetMenuOutputSchema = z.object({
@@ -169,6 +180,7 @@ const CancelOrderOutputSchema = z.object({
 export interface McpSessionRestrictions {
   extraAllergens?: readonly Allergen[];
   tightenedDiet?: Diet;
+  budgetLimit?: number;
 }
 
 export function registerMcpTools(
@@ -180,13 +192,14 @@ export function registerMcpTools(
   const ctx = {
     ...(clock ? { clock } : {}),
     ...(sessionRestrictions?.extraAllergens ? { extraAllergens: sessionRestrictions.extraAllergens } : {}),
-    ...(sessionRestrictions?.tightenedDiet ? { tightenedDiet: sessionRestrictions.tightenedDiet } : {})
+    ...(sessionRestrictions?.tightenedDiet ? { tightenedDiet: sessionRestrictions.tightenedDiet } : {}),
+    ...(sessionRestrictions?.budgetLimit ? { budgetLimit: sessionRestrictions.budgetLimit } : {})
   };
 
   server.registerTool(
     'search_restaurants',
     {
-      description: 'Search open restaurants in the user city with safe dishes matching diet, allergens, cuisine, price, rating, and ETA.',
+      description: 'Search open restaurants in the user city with safe dishes matching diet, allergens, cuisine, price, rating, and ETA. veg=nonveg returns only non-veg. Each result lists top matched_dishes; empty results include no_match with the real reason.',
       inputSchema: {
         query: z.string().optional(),
         cuisine: z.string().optional(),
@@ -220,6 +233,7 @@ export function registerMcpTools(
         max_price: z.number().int().positive().optional(),
         min_spice: z.number().int().min(0).max(5).optional(),
         max_spice: z.number().int().min(0).max(5).optional(),
+        veg: z.enum(['veg', 'jain', 'egg', 'nonveg']).optional(),
         jain_only: z.boolean().optional()
       },
       outputSchema: GetMenuOutputSchema

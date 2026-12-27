@@ -17,6 +17,7 @@ export interface CartContext {
   speedKmh?: number;
   extraAllergens?: readonly Allergen[];
   tightenedDiet?: Diet;
+  budgetLimit?: number;
 }
 
 function effectiveRestrictions(user: UserProfile, ctx?: CartContext): { diet: Diet; allergens: Allergen[] } {
@@ -228,6 +229,16 @@ export async function addToCart(user: UserProfile, rawInput: unknown, ctx?: Cart
         await client.query('DELETE FROM cart_items WHERE user_id = $1', [user.id]);
       }
 
+      const cartTotal = async () => {
+        const t = await client.query<{ total: string }>(
+          `SELECT COALESCE(SUM(d.price * ci.quantity), 0)::text AS total
+           FROM cart_items ci JOIN dishes d ON d.id = ci.dish_id WHERE ci.user_id = $1`,
+          [user.id]
+        );
+        return Number(t.rows[0]?.total ?? '0');
+      };
+      const totalBefore = await cartTotal();
+
       await client.query(
         'UPDATE carts SET restaurant_id = $2, updated_at = now() WHERE user_id = $1',
         [user.id, dish.restaurant_id]
@@ -239,6 +250,17 @@ export async function addToCart(user: UserProfile, rawInput: unknown, ctx?: Cart
          ON CONFLICT (user_id, dish_id) DO UPDATE SET quantity = EXCLUDED.quantity`,
         [user.id, dish.id, input.quantity]
       );
+
+      // Reductions are always allowed, so an over-budget cart can be fixed.
+      const totalAfter = await cartTotal();
+      if (ctx?.budgetLimit && totalAfter > ctx.budgetLimit && totalAfter > totalBefore) {
+        throw new AppError(
+          400,
+          'BUDGET_EXCEEDED',
+          `That would make the cart ₹${totalAfter}, above your ₹${ctx.budgetLimit} budget. Nothing was changed.`,
+          'Pick a cheaper dish or fewer items, or ask the user for a new budget.'
+        );
+      }
     }
 
     // Any cart modification voids active confirmations

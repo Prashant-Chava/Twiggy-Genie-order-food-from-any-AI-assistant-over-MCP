@@ -1,6 +1,13 @@
+import type { ModelMessage } from 'ai';
 import { pool } from '../db/pool.js';
 import { tightenDiet } from '../domain/diet.js';
-import type { Allergen, Diet, UserProfile } from '../domain/schemas.js';
+import { ALLERGENS, type Allergen, type Diet, type UserProfile } from '../domain/schemas.js';
+
+/** Tool calls and results of the previous turn; the browser only sends back plain text. */
+export interface StoredTurn {
+  userText: string;
+  messages: ModelMessage[];
+}
 
 export interface ChatSessionState {
   id: string;
@@ -23,14 +30,49 @@ const ALLERGEN_PATTERNS: Array<[RegExp, Allergen]> = [
   [/\b(no|without|allergic to|allergy to|avoid|free of)\s+(shellfish|prawns?|shrimp|crab|lobster)\b|\bshellfish[- ]free\b/i, 'shellfish']
 ];
 
+const ALLERGEN_WORDS: Array<[RegExp, Allergen[]]> = [
+  [/^(peanuts?|groundnuts?)\b/, ['peanut']],
+  [/^(tree[- ]?nuts?|almonds?|cashews?|walnuts?|pistachios?)\b/, ['tree_nut']],
+  [/^nuts?\b/, ['peanut', 'tree_nut']],
+  [/^(dairy|milk|lactose|cheese|butter|ghee|paneer)\b/, ['dairy']],
+  [/^(gluten|wheat)\b/, ['gluten']],
+  [/^(soy|soya)\b/, ['soy']],
+  [/^eggs?\b/, ['egg']],
+  [/^(shellfish|prawns?|shrimp|crab|lobster)\b/, ['shellfish']]
+];
+const CUE = /\b(?:no|without|allergic to|allergy to|allergies to|avoid|free of)\s+/g;
+const SEPARATOR = /^\s*(?:,|and\b|or\b|&|\/)\s*(?:(?:also|no|any)\s+)?/;
+const SUFFIX = /\b(peanut|tree[- ]?nut|nut|dairy|lactose|gluten|soy|soya|egg|shellfish)(?:[- ]free| allergy)\b|\b(eggless)\b/g;
+
+function lookup(word: string): [Allergen[], number] | null {
+  for (const [re, allergens] of ALLERGEN_WORDS) {
+    const m = re.exec(word);
+    if (m) return [allergens, m[0].length];
+  }
+  return null;
+}
+
 export function extractAllergensFromText(text: string): Allergen[] {
-  const found: Allergen[] = [];
-  for (const [re, allergen] of ALLERGEN_PATTERNS) {
-    if (re.test(text) && !found.includes(allergen)) {
-      found.push(allergen);
+  const lower = text.toLowerCase();
+  const found = new Set<Allergen>();
+
+  // "allergic to peanuts, soy and dairy": keep reading the list after the cue.
+  for (const cue of lower.matchAll(CUE)) {
+    let rest = lower.slice(cue.index + cue[0].length).replace(/^any\s+/, '');
+    for (;;) {
+      const hit = lookup(rest);
+      if (!hit) break;
+      hit[0].forEach((a) => found.add(a));
+      rest = rest.slice(hit[1]);
+      const sep = SEPARATOR.exec(rest);
+      if (!sep) break;
+      rest = rest.slice(sep[0].length);
     }
   }
-  return found;
+  for (const m of lower.matchAll(SUFFIX)) {
+    lookup(m[2] ? 'egg' : m[1]!)?.[0].forEach((a) => found.add(a));
+  }
+  return ALLERGENS.filter((a) => found.has(a));
 }
 
 export function extractDietFromText(text: string): Diet | null {
@@ -42,15 +84,30 @@ export function extractDietFromText(text: string): Diet | null {
   return null;
 }
 
+const AMOUNT = String.raw`\s*(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{3})+|\d{2,6})`;
+// "under 30 minutes" or "within 5 km" is not money.
+const NOT_MONEY = String.raw`(?!\d|,\d|\s*(?:min|mins|minute|minutes|hour|hours|hr|hrs|km|kms|people|persons)\b)`;
+const BUDGET_PATTERNS = [
+  new RegExp(
+    String.raw`\b(?:under|below|within|max|maximum|up ?to|budget(?:\s+limit)?(?:\s+(?:is|of|to|now))*)\s*[:=]?\s*(?:the\s+)?` +
+      AMOUNT + NOT_MONEY,
+    'i'
+  ),
+  new RegExp(AMOUNT + NOT_MONEY + String.raw`\s*(?:rupees\s+)?(?:is\s+(?:my\s+)?)?budget\b`, 'i')
+];
+
 export function extractBudgetFromText(text: string): number | null {
-  const m = text.match(/\b(?:under|below|max|maximum|budget(?:\s+of)?|within)\s*(?:the\s+)?(?:₹|rs\.?|inr)?\s*(\d{2,5})\b/i);
-  if (!m?.[1]) return null;
-  const val = Number(m[1]);
-  return Number.isInteger(val) && val > 0 ? val : null;
+  for (const re of BUDGET_PATTERNS) {
+    const m = re.exec(text);
+    if (!m?.[1]) continue;
+    const val = Number(m[1].replace(/,/g, ''));
+    if (Number.isInteger(val) && val > 0) return val;
+  }
+  return null;
 }
 
 const DISQUALIFIER_RE = /\b(but|except|change|swap|remove|add|instead|wait|cancel|no|not|make it|less|more|only|hold)\b/i;
-const YES_RE = /^(?:yes|yep|yeah|yup|confirm|confirmed|go ahead|proceed|place(?: the)? order|place it|ok|okay|sure|do it|yes please|yes,?\s*(?:please|confirm|go ahead|place it))[.!?\s]*$/i;
+const YES_RE = /^(?:yes|yep|yeah|yup|confirm|confirmed|go ahead|proceed|place(?: the)? order|place it|ok|okay|sure|do it|yes please|yes,?\s*(?:please|confirm|go ahead|place (?:it|(?:the |my )?order)|order it))[.!?\s]*$/i;
 
 export function isClearYes(text: string): boolean {
   const trimmed = text.trim();
@@ -91,11 +148,9 @@ export async function applySessionTightening(
   const baseDiet = session.tightened_diet ?? user.diet;
   const nextDiet = requestedDiet ? tightenDiet(baseDiet, requestedDiet) : session.tightened_diet;
 
-  const requestedBudget = extractBudgetFromText(userMessage);
-  let nextBudget = session.session_budget;
-  if (requestedBudget !== null) {
-    nextBudget = nextBudget !== null ? Math.min(nextBudget, requestedBudget) : requestedBudget;
-  }
+  // Diet and allergies only ever tighten. A budget is the user's own spending choice,
+  // so the latest amount they state replaces the earlier one.
+  const nextBudget = extractBudgetFromText(userMessage) ?? session.session_budget;
 
   const res = await pool.query<ChatSessionState>(
     `UPDATE chat_sessions
@@ -126,4 +181,19 @@ export async function updateSessionPreview(
      WHERE id = $1`,
     [sessionId, confirmationId, highValue, highValueFirstYes]
   );
+}
+
+export async function loadLastTurn(sessionId: string): Promise<StoredTurn | null> {
+  const res = await pool.query<{ last_turn: StoredTurn | null }>(
+    'SELECT last_turn FROM chat_sessions WHERE id = $1',
+    [sessionId]
+  );
+  return res.rows[0]?.last_turn ?? null;
+}
+
+export async function saveLastTurn(sessionId: string, turn: StoredTurn): Promise<void> {
+  await pool.query('UPDATE chat_sessions SET last_turn = $2::jsonb WHERE id = $1', [
+    sessionId,
+    JSON.stringify(turn)
+  ]);
 }

@@ -12,6 +12,7 @@ import {
   type UserProfile,
   type VegType
 } from '../domain/schemas.js';
+import { matchesAllTokens, queryTokens } from '../domain/text.js';
 
 interface RestaurantRow {
   id: string;
@@ -37,6 +38,30 @@ interface DishRow {
   price: number;
   prep_minutes: number;
   rating: string | number;
+}
+
+type VegFilter = 'veg' | 'jain' | 'egg' | 'nonveg';
+
+function passesVegFilter(filter: VegFilter | undefined, d: DishRow): boolean {
+  if (filter === 'veg') return d.veg_type === 'veg';
+  if (filter === 'jain') return d.veg_type === 'veg' && d.jain_friendly;
+  if (filter === 'egg') return d.veg_type !== 'nonveg';
+  if (filter === 'nonveg') return d.veg_type === 'nonveg';
+  return true;
+}
+
+export type NoMatchCode =
+  | 'NOT_SERVED_IN_CITY'
+  | 'DIET_OR_ALLERGEN'
+  | 'CLOSED_NOW'
+  | 'OVER_BUDGET'
+  | 'OTHER_FILTERS';
+
+export interface NoMatch {
+  code: NoMatchCode;
+  message: string;
+  cheapest_price?: number;
+  available_in_cities?: string[];
 }
 
 export interface SearchContext {
@@ -103,7 +128,22 @@ export async function searchRestaurants(
     dishesByRest.set(d.restaurant_id, list);
   }
 
-  const q = input.query?.toLowerCase();
+  // A query that names a food (any dish or cuisine in the catalogue) must never match a
+  // restaurant just because of its name ("Biryani Express 31" serves only desserts).
+  const tokens = queryTokens(input.query ?? '');
+  let isFoodQuery = false;
+  if (tokens.length > 0) {
+    const names = await pool.query<{ label: string }>(
+      'SELECT DISTINCT name AS label FROM dishes UNION SELECT DISTINCT cuisine FROM restaurants'
+    );
+    isFoodQuery = names.rows.some((n) => matchesAllTokens(n.label, tokens));
+  }
+  const matchesQuery = (r: RestaurantRow, d: DishRow): boolean => {
+    if (tokens.length === 0) return true;
+    if (matchesAllTokens(`${d.name} ${r.cuisine}`, tokens)) return true;
+    return !isFoodQuery && matchesAllTokens(r.name, tokens);
+  };
+
   const cuisineFilter = input.cuisine?.toLowerCase();
   const results = [];
 
@@ -121,18 +161,10 @@ export async function searchRestaurants(
 
     const safeMatchingDishes = allDishes.filter((d) => {
       if (!isDishSafeForUser(diet, allergens, d)) return false;
-      if (input.veg === 'veg' && d.veg_type !== 'veg') return false;
-      if (input.veg === 'jain' && (d.veg_type !== 'veg' || !d.jain_friendly)) return false;
-      if (input.veg === 'egg' && d.veg_type !== 'egg' && d.veg_type !== 'veg') return false;
+      if (!passesVegFilter(input.veg, d)) return false;
       if (input.max_price !== undefined && d.price > input.max_price) return false;
       if (input.min_spice !== undefined && d.spice_level < input.min_spice) return false;
-      if (q) {
-        const restMatch =
-          r.name.toLowerCase().includes(q) || r.cuisine.toLowerCase().includes(q);
-        const dishMatch = d.name.toLowerCase().includes(q);
-        if (!restMatch && !dishMatch) return false;
-      }
-      return true;
+      return matchesQuery(r, d);
     });
 
     if (safeMatchingDishes.length === 0) continue;
@@ -151,16 +183,82 @@ export async function searchRestaurants(
       is_open_now: openNow,
       distance_km: Number(distKm.toFixed(2)),
       estimated_eta_minutes: etaMinutes,
-      matching_safe_dish_count: safeMatchingDishes.length
+      matching_safe_dish_count: safeMatchingDishes.length,
+      matched_dishes: safeMatchingDishes
+        .slice()
+        .sort((a, b) => Number(b.rating) - Number(a.rating) || a.price - b.price)
+        .slice(0, 3)
+        .map((d) => ({ id: d.id, name: d.name, veg_type: d.veg_type, price: d.price }))
     });
 
     if (results.length >= input.limit) break;
   }
 
-  return {
-    city: user.city,
-    restaurants: results
-  };
+  if (results.length > 0) return { city: user.city, restaurants: results };
+
+  // Nothing matched: work out the real reason so the agent never has to guess.
+  const city = user.city;
+  const wanted = [input.query, input.cuisine].filter(Boolean).join(' / ') || 'that';
+  const pairs = restRes.rows.flatMap((r) =>
+    (dishesByRest.get(r.id) ?? []).map((d) => ({ r, d }))
+  );
+  const food = pairs.filter(
+    ({ r, d }) =>
+      matchesQuery(r, d) && (!cuisineFilter || r.cuisine.toLowerCase().includes(cuisineFilter))
+  );
+  const safe = food.filter(
+    ({ d }) => isDishSafeForUser(diet, allergens, d) && passesVegFilter(input.veg, d)
+  );
+  const open = safe.filter(({ r }) => isRestaurantOpen(r.is_open, r.open_hours, clock));
+
+  let noMatch: NoMatch;
+  if (food.length === 0) {
+    const elsewhere = await pool.query<{ city: string; cuisine: string; name: string; rname: string }>(
+      `SELECT r.city, r.cuisine, d.name, r.name AS rname FROM dishes d
+       JOIN restaurants r ON r.id = d.restaurant_id`
+    );
+    const cities = Array.from(
+      new Set(
+        elsewhere.rows
+          .filter(
+            (x) =>
+              (tokens.length === 0 || matchesAllTokens(`${x.name} ${x.cuisine}`, tokens)) &&
+              (!cuisineFilter || x.cuisine.toLowerCase().includes(cuisineFilter))
+          )
+          .map((x) => x.city)
+      )
+    )
+      .filter((c) => c.toLowerCase() !== city.toLowerCase())
+      .sort();
+    noMatch = {
+      code: 'NOT_SERVED_IN_CITY',
+      message:
+        `No restaurant in ${city} serves "${wanted}" at any price.` +
+        (cities.length ? ` It is served in ${cities.join(', ')}, which cannot deliver to ${city}.` : ''),
+      available_in_cities: cities
+    };
+  } else if (safe.length === 0) {
+    noMatch = {
+      code: 'DIET_OR_ALLERGEN',
+      message: `"${wanted}" is served in ${city}, but no option fits the diet, allergen and veg/non-veg filters.`
+    };
+  } else if (open.length === 0) {
+    noMatch = { code: 'CLOSED_NOW', message: `Every restaurant in ${city} with "${wanted}" is closed right now.` };
+  } else if (input.max_price !== undefined && open.every(({ d }) => d.price > input.max_price!)) {
+    const cheapest = Math.min(...open.map(({ d }) => d.price));
+    noMatch = {
+      code: 'OVER_BUDGET',
+      message: `The cheapest matching "${wanted}" in ${city} costs ₹${cheapest}, above the ₹${input.max_price} limit.`,
+      cheapest_price: cheapest
+    };
+  } else {
+    noMatch = {
+      code: 'OTHER_FILTERS',
+      message: `"${wanted}" exists in ${city}, but the rating, delivery time, spice or price band filters removed every option.`
+    };
+  }
+
+  return { city, restaurants: results, no_match: noMatch };
 }
 
 export async function getMenu(
@@ -198,7 +296,7 @@ export async function getMenu(
     [rest.id]
   );
 
-  const q = input.query?.toLowerCase();
+  const menuTokens = queryTokens(input.query ?? '');
   const safeDishes = dishRes.rows
     .filter((d) => {
       if (!isDishSafeForUser(diet, allergens, d)) return false;
@@ -206,7 +304,8 @@ export async function getMenu(
       if (input.max_price !== undefined && d.price > input.max_price) return false;
       if (input.min_spice !== undefined && d.spice_level < input.min_spice) return false;
       if (input.max_spice !== undefined && d.spice_level > input.max_spice) return false;
-      if (q && !d.name.toLowerCase().includes(q)) return false;
+      if (!passesVegFilter(input.veg, d)) return false;
+      if (menuTokens.length && !matchesAllTokens(d.name, menuTokens)) return false;
       return true;
     })
     .map((d) => ({

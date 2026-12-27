@@ -2,21 +2,24 @@ import { google } from '@ai-sdk/google';
 import { groq } from '@ai-sdk/groq';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { stepCountIs, streamText, tool, type ModelMessage } from 'ai';
+import { stepCountIs, streamText, tool, type LanguageModel, type ModelMessage } from 'ai';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import type { UserProfile } from '../domain/schemas.js';
 import { buildGenieSystemPrompt } from './prompt.js';
+import { cleanTurnMessages, withLastTurn } from './history.js';
 import { extractToolGroundings, stripConfirmationIds } from './grounding.js';
 import {
   applySessionTightening,
   getOrCreateChatSession,
   isClearYes,
+  loadLastTurn,
+  saveLastTurn,
   updateSessionPreview
 } from './session.js';
 
 export type GenieStreamEvent =
-  | { type: 'session'; sessionId: string }
+  | { type: 'session'; sessionId: string; budget: number | null }
   | { type: 'text-delta'; text: string }
   | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
   | { type: 'tool-result'; toolCallId: string; toolName: string; output: unknown; isError?: boolean }
@@ -33,6 +36,8 @@ export interface RunGenieParams {
   sessionId?: string;
   messages: ModelMessage[];
   onEvent: (event: GenieStreamEvent) => void;
+  /** Test seam: overrides the model chosen from the environment. */
+  model?: LanguageModel;
 }
 
 function parseMcpToolOutput(res: Awaited<ReturnType<Client['callTool']>>): {
@@ -106,13 +111,18 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
   // 1. Load session & apply Guardrail 4 (restriction tightening in code)
   const rawSession = await getOrCreateChatSession(user.id, params.sessionId);
   const session = await applySessionTightening(user, rawSession, userText);
-  onEvent({ type: 'session', sessionId: session.id });
+  onEvent({ type: 'session', sessionId: session.id, budget: session.session_budget });
 
   // Snapshot Guardrail 8 gate state from EARLIER turns (immutable during this turn)
   const priorPreviewId = session.last_preview_confirmation_id;
   const priorPreviewHighValue = session.last_preview_high_value;
   let priorHighValueFirstYes = session.high_value_first_yes;
   const userSaidClearYes = isClearYes(userText);
+  // A preview only stays confirmable if the very next message is a yes. Otherwise a later
+  // "yes" to some other question could place an old order.
+  if (priorPreviewId && !userSaidClearYes) {
+    await updateSessionPreview(session.id, null, false, false);
+  }
 
   // 2. Connect to /mcp as an authentic MCP client
   const transport = new StreamableHTTPClientTransport(new URL(mcpUrl), {
@@ -134,7 +144,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
 
     const mcpTools = {
       search_restaurants: tool({
-        description: 'Search open restaurants in user city with safe dishes matching filters.',
+        description: 'Search open restaurants in the user city. query = dish or cuisine words only (e.g. "chicken biryani"), never "non veg"; use veg="nonveg" for non-veg. Results include matched_dishes with ids and prices. If empty, no_match gives the real reason.',
         inputSchema: z.object({
           query: z.string().nullish(),
           cuisine: z.string().nullish(),
@@ -166,6 +176,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           max_price: z.number().int().positive().nullish(),
           min_spice: z.number().int().min(0).max(5).nullish(),
           max_spice: z.number().int().min(0).max(5).nullish(),
+          veg: z.enum(['veg', 'jain', 'egg', 'nonveg']).nullish(),
           jain_only: z.boolean().nullish()
         }),
         execute: async (args) => {
@@ -183,17 +194,6 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
         execute: async (args) => {
           const out = await callMcp('add_to_cart', args);
           if (!out.isError) {
-            // Hard session budget check in code
-            const cart = out.data as { total?: number };
-            if (session.session_budget !== null && (cart.total ?? 0) > session.session_budget) {
-              // Roll back quantity if budget exceeded? Better: warn/report or let user adjust
-              return {
-                ...cart,
-                budget_exceeded: true,
-                code: 'BUDGET_EXCEEDED',
-                message: `Cart total ₹${cart.total} exceeds your stated limit of ₹${session.session_budget}.`
-              };
-            }
             await updateSessionPreview(session.id, null, false, false);
             onEvent({ type: 'cart-updated' });
           }
@@ -217,13 +217,6 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           const out = await callMcp('preview_order', {});
           if (!out.isError) {
             const p = out.data as { confirmation_id: string; high_value: boolean; total: number };
-            if (session.session_budget !== null && p.total > session.session_budget) {
-              return {
-                code: 'BUDGET_EXCEEDED',
-                message: `Order total ₹${p.total} exceeds your stated limit of ₹${session.session_budget}.`,
-                suggestion: 'Remove items or choose a cheaper dish within budget.'
-              };
-            }
             await updateSessionPreview(session.id, p.confirmation_id, Boolean(p.high_value), false);
           }
           return out.data;
@@ -263,7 +256,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           }
 
           const out = await callMcp('place_order', {
-            confirmation_id: args.confirmation_id ?? priorPreviewId,
+            confirmation_id: priorPreviewId,
             confirm_high_value: priorPreviewHighValue ? true : args.confirm_high_value
           });
           if (!out.isError) {
@@ -308,7 +301,8 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
       })
     };
 
-    const model = resolveModel();
+    const model = params.model ?? resolveModel();
+    const history = withLastTurn(messages, await loadLastTurn(session.id));
     let preferences = null;
     try {
       const apiBase = mcpUrl.replace(/\/mcp\/?$/, '');
@@ -327,14 +321,15 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
     const systemPrompt = buildGenieSystemPrompt(user, session, preferences);
 
     let lastErr: unknown = null;
+    let turnStarted = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const result = streamText({
           model,
           system: systemPrompt,
-          messages,
+          messages: history,
           tools: mcpTools,
-          stopWhen: stepCountIs(5),
+          stopWhen: stepCountIs(8),
           providerOptions:
             (env.LLM_PROVIDER || '').toLowerCase() === 'groq' &&
             (env.LLM_MODEL || '').includes('gpt-oss')
@@ -354,6 +349,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           const knownIds = Array.from(extractToolGroundings(toolResultsThisTurn).confirmationIds);
           const cleaned = stripConfirmationIds(chunk, knownIds);
           if (cleaned) {
+            turnStarted = true;
             emittedText += cleaned + (force ? '' : '\n');
             onEvent({ type: 'text-delta', text: cleaned + (force ? '' : '\n') });
           }
@@ -364,6 +360,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
             lineBuffer += part.text;
             flushLineBuffer(false);
           } else if (part.type === 'tool-call') {
+            turnStarted = true;
             onEvent({
               type: 'tool-call',
               toolCallId: part.toolCallId,
@@ -399,7 +396,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
             model,
             system: systemPrompt,
             messages: [
-              ...messages,
+              ...history,
               ...resp.messages,
               {
                 role: 'user',
@@ -424,6 +421,16 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           reqCount += 1;
         }
 
+        const turnMessages = (await result.response).messages;
+        await saveLastTurn(session.id, {
+          userText,
+          messages: [
+            { role: 'user', content: userText },
+            ...cleanTurnMessages(turnMessages),
+            { role: 'assistant', content: emittedText }
+          ]
+        });
+
         onEvent({
           type: 'usage',
           inputTokens: inTok,
@@ -436,7 +443,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
         return;
       } catch (err) {
         lastErr = err;
-        if (attempt < 2 && isRetryableLlmError(err)) {
+        if (!turnStarted && attempt < 2 && isRetryableLlmError(err)) {
           await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
           continue;
         }

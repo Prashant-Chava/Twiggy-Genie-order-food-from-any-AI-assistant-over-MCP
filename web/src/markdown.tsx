@@ -1,7 +1,7 @@
 import React from 'react';
 
 function renderInline(text: string): React.ReactNode[] {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*|<br\s*\/?>)/gi);
   return parts.map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={i}>{part.slice(2, -2)}</strong>;
@@ -20,6 +20,10 @@ function renderInline(text: string): React.ReactNode[] {
           {part.slice(1, -1)}
         </code>
       );
+    }
+    if (/^<br\s*\/?>$/i.test(part)) return <br key={i} />;
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={i}>{part.slice(1, -1)}</em>;
     }
     return <React.Fragment key={i}>{part}</React.Fragment>;
   });

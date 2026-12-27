@@ -22,6 +22,8 @@ export interface AppOptions {
 
 export function createApp(options?: AppOptions) {
   const app = express();
+  // Render terminates TLS in front of us: needed for https MCP URLs and per-client rate limits.
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', async (_req, res) => {

@@ -12,3 +12,8 @@
 10. **Order simulator & cancellation**: The simulator advances active orders (`PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED`) based on `orders.updated_at` and `ORDER_STAGE_MS`, so in-flight orders automatically resume after a server restart. Cancellation is allowed only in `PLACED` or `ACCEPTED`.
 11. **Dataset ranges**: `spice_level` allows `0..5` (matching `dishes.json` and `AGENTS.md` over `data/README.md`'s `1..5`) and `price_band` allows `1..4`.
 12. **Restaurant descriptions**: Seeded in `restaurants.description` but never selected or returned by any REST endpoint, MCP tool, or LLM prompt.
+13. **Search matching**: query words must appear in the dish name or cuisine. Restaurant names match only when the words are not food anywhere in the catalogue ("Biryani Express 31" sells desserts).
+14. **Empty search results** carry `no_match` (reason, cheapest price, cities) computed in code, so the agent does not guess why.
+15. **Chat budget**: the latest amount the user states replaces the earlier one (before: only ever lowered). Diet and allergies still only tighten. The server rejects cart increases and orders above it.
+16. **Confirmation window in chat**: a preview can be confirmed only by the very next message (two yeses above ₹2,000).
+17. **Chat memory**: the previous turn's tool calls and results are stored per session, because the browser only sends text.

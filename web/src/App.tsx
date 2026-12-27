@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { apiFetch, type CartState, type UserProfile } from './api';
 import { SafeMarkdown } from './markdown';
 
@@ -71,6 +71,8 @@ export function App() {
   const [cart, setCart] = useState<CartState | null>(null);
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [chatBudget, setChatBudget] = useState<number | null>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const [groupShareUrl, setGroupShareUrl] = useState<string | null>(null);
 
   // Friend group-order mode via ?group=<token>
@@ -170,6 +172,11 @@ export function App() {
       void loadProfileAndCart(token);
     }
   }, [token, groupToken]);
+
+  useEffect(() => {
+    const el = messagesRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages]);
 
   const handleCreateGroupLink = async () => {
     if (!token) return;
@@ -288,6 +295,9 @@ export function App() {
     setCart(null);
     setMessages([]);
     setSessionId(undefined);
+    setChatBudget(null);
+    setActiveOrder(null);
+    setGroupShareUrl(null);
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -370,10 +380,12 @@ export function App() {
             restaurantName?: string;
             etaMinutes?: number;
             message?: string;
+            budget?: number | null;
           };
 
           if (ev.type === 'session' && ev.sessionId) {
             setSessionId(ev.sessionId);
+            setChatBudget(ev.budget ?? null);
           } else if (ev.type === 'text-delta' && ev.text) {
             setMessages((prev) => {
               const copy = [...prev];
@@ -691,7 +703,7 @@ export function App() {
       ) : (
         <div className="layout">
           <div className="chat-pane">
-            <div className="messages">
+            <div className="messages" ref={messagesRef}>
               {messages.length === 0 && (
                 <div className="muted">
                   Ask Genie to find dishes or place an order. Try: "order something spicy under 300 that arrives in 30 minutes".
@@ -790,6 +802,7 @@ export function App() {
               <div className="muted">Diet: {user.diet}</div>
               <div className="muted">Allergens: {user.allergens.length ? user.allergens.join(', ') : 'none'}</div>
               <div className="muted">Default budget: {user.default_budget ? `₹${user.default_budget}` : 'none'}</div>
+              {chatBudget && <div className="muted">This chat's budget: ₹{chatBudget}</div>}
             </div>
 
             {activeOrder && (

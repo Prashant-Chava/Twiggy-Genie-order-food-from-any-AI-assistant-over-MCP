@@ -13,15 +13,16 @@ export function createMcpHandler(clock?: Clock) {
     let sessionRestrictions: McpSessionRestrictions | undefined;
     const sessionId = req.headers['x-session-id'];
     if (typeof sessionId === 'string' && sessionId.length > 0) {
-      const sRes = await pool.query<{ extra_allergens: Allergen[]; tightened_diet: Diet | null }>(
-        'SELECT extra_allergens, tightened_diet FROM chat_sessions WHERE id = $1 AND user_id = $2',
+      const sRes = await pool.query<{ extra_allergens: Allergen[]; tightened_diet: Diet | null; session_budget: number | null }>(
+        'SELECT extra_allergens, tightened_diet, session_budget FROM chat_sessions WHERE id = $1 AND user_id = $2',
         [sessionId, user.id]
       );
       const row = sRes.rows[0];
       if (row) {
         sessionRestrictions = {
           extraAllergens: row.extra_allergens,
-          tightenedDiet: row.tightened_diet ?? undefined
+          tightenedDiet: row.tightened_diet ?? undefined,
+          budgetLimit: row.session_budget ?? undefined
         };
       }
     }

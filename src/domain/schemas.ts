@@ -88,6 +88,7 @@ export const GetMenuInputSchema = z.object({
   max_price: z.number().int().positive().optional(),
   min_spice: z.number().int().min(0).max(5).optional(),
   max_spice: z.number().int().min(0).max(5).optional(),
+  veg: z.enum(['veg', 'jain', 'egg', 'nonveg']).optional(),
   jain_only: z.boolean().optional()
 });
 export type GetMenuInput = z.infer<typeof GetMenuInputSchema>;

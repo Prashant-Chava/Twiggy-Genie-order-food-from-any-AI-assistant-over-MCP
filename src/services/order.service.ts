@@ -21,6 +21,7 @@ export interface OrderContext {
   speedKmh?: number;
   extraAllergens?: readonly Allergen[];
   tightenedDiet?: Diet;
+  budgetLimit?: number;
 }
 
 interface CartDishJoined {
@@ -146,6 +147,14 @@ async function loadAndValidateCart(user: UserProfile, ctx?: OrderContext) {
     line_total: r.price * r.quantity
   }));
   const total = items.reduce((s, i) => s + i.line_total, 0);
+  if (ctx?.budgetLimit && total > ctx.budgetLimit) {
+    throw new AppError(
+      400,
+      'BUDGET_EXCEEDED',
+      `Order total ₹${total} is above your ₹${ctx.budgetLimit} budget.`,
+      'Remove items or choose a cheaper dish.'
+    );
+  }
   const maxPrep = Math.max(...itemsRes.rows.map((r) => r.prep_minutes));
   const distKm = haversineKm(user.lat, user.lng, rest.lat, rest.lng);
   const etaMinutes = calculateEtaMinutes(maxPrep, distKm, speedKmh);
