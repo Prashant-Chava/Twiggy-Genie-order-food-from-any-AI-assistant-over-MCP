@@ -10,6 +10,7 @@ import { cartRouter } from './routes/cart.routes.js';
 import { catalogRouter } from './routes/catalog.routes.js';
 import { chatRouter } from './routes/chat.routes.js';
 import { evalRouter } from './routes/eval.routes.js';
+import { createGroupRouter } from './routes/group.routes.js';
 import { requireAuth } from './routes/middleware/auth.js';
 import { errorHandler } from './routes/middleware/errorHandler.js';
 import { orderRouter } from './routes/order.routes.js';
@@ -39,6 +40,7 @@ export function createApp(options?: AppOptions) {
   app.use('/api/cart', cartRouter);
   app.use('/api/orders', orderRouter);
   app.use('/api/chat', chatRouter);
+  app.use('/api/group', createGroupRouter(options?.clock));
 
   app.all('/mcp', requireAuth, createMcpHandler(options?.clock));
 

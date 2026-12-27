@@ -33,6 +33,18 @@ interface ActiveOrder {
   eta_minutes: number;
 }
 
+interface GroupState {
+  token: string;
+  owner_name: string;
+  city: string;
+  budget: number | null;
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  items: Array<{ dish_id: string; name: string; unit_price: number; quantity: number; line_total: number }>;
+  total: number;
+  contributions: Array<{ friend_name: string; dish_id: string; dish_name: string; quantity: number }>;
+}
+
 export function App() {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('tg_token'));
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -58,6 +70,17 @@ export function App() {
   const [cart, setCart] = useState<CartState | null>(null);
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [groupShareUrl, setGroupShareUrl] = useState<string | null>(null);
+
+  // Friend group-order mode via ?group=<token>
+  const [groupToken] = useState<string | null>(() => new URLSearchParams(window.location.search).get('group'));
+  const [groupState, setGroupState] = useState<GroupState | null>(null);
+  const [friendName, setFriendName] = useState('');
+  const [friendDiet, setFriendDiet] = useState<UserProfile['diet']>('veg');
+  const [friendAllergens, setFriendAllergens] = useState<string[]>([]);
+  const [groupRestaurants, setGroupRestaurants] = useState<Array<{ id: string; name: string; cuisine: string }>>([]);
+  const [groupMenu, setGroupMenu] = useState<Array<{ id: string; name: string; price: number; spice_level: number }>>([]);
+  const [groupMsg, setGroupMsg] = useState<string | null>(null);
 
   const subscribeOrderSse = (tok: string, orderId: string, restaurantName: string, etaMinutes: number) => {
     const controller = new AbortController();
@@ -133,10 +156,78 @@ export function App() {
   };
 
   useEffect(() => {
-    if (token) {
+    if (groupToken) {
+      void (async () => {
+        try {
+          const st = await apiFetch<GroupState>(`/api/group/${groupToken}`, null);
+          setGroupState(st);
+        } catch (err) {
+          setGroupMsg(err instanceof Error ? err.message : 'Invalid group link');
+        }
+      })();
+    } else if (token) {
       void loadProfileAndCart(token);
     }
-  }, [token]);
+  }, [token, groupToken]);
+
+  const handleCreateGroupLink = async () => {
+    if (!token) return;
+    const res = await apiFetch<{ share_path: string }>('/api/group', token, { method: 'POST' });
+    setGroupShareUrl(`${window.location.origin}${res.share_path}`);
+  };
+
+  const loadGroupRestaurants = async () => {
+    if (!groupToken) return;
+    setGroupMsg(null);
+    const params = new URLSearchParams({
+      diet: friendDiet,
+      allergens: friendAllergens.join(',')
+    });
+    const res = await apiFetch<{ restaurants: Array<{ id: string; name: string; cuisine: string }> }>(
+      `/api/group/${groupToken}/restaurants?${params.toString()}`,
+      null
+    );
+    setGroupRestaurants(res.restaurants);
+    setGroupMenu([]);
+  };
+
+  const loadGroupMenu = async (restId: string) => {
+    if (!groupToken) return;
+    setGroupMsg(null);
+    const params = new URLSearchParams({
+      diet: friendDiet,
+      allergens: friendAllergens.join(',')
+    });
+    const res = await apiFetch<{ dishes: Array<{ id: string; name: string; price: number; spice_level: number }> }>(
+      `/api/group/${groupToken}/restaurants/${restId}/menu?${params.toString()}`,
+      null
+    );
+    setGroupMenu(res.dishes);
+  };
+
+  const addFriendItem = async (dishId: string) => {
+    if (!groupToken || !friendName.trim()) {
+      setGroupMsg('Please enter your name first.');
+      return;
+    }
+    setGroupMsg(null);
+    try {
+      const updated = await apiFetch<GroupState>(`/api/group/${groupToken}/items`, null, {
+        method: 'POST',
+        body: JSON.stringify({
+          friend_name: friendName.trim(),
+          friend_diet: friendDiet,
+          friend_allergens: friendAllergens,
+          dish_id: dishId,
+          quantity: 1
+        })
+      });
+      setGroupState(updated);
+      setGroupMsg('Added to host cart!');
+    } catch (err) {
+      setGroupMsg(err instanceof Error ? err.message : 'Failed to add item');
+    }
+  };
 
   const refreshCart = async () => {
     if (!token) return;
@@ -346,6 +437,105 @@ export function App() {
       void refreshCart();
     }
   };
+
+  if (groupToken) {
+    return (
+      <div>
+        <div className="topbar">
+          <div className="brand">
+            <span className="brand-dot" />
+            Twiggy Genie · Group Order
+          </div>
+        </div>
+        <div className="profile-wrap" style={{ maxWidth: 680 }}>
+          {!groupState ? (
+            <div className="error-text">{groupMsg ?? 'Loading group order...'}</div>
+          ) : (
+            <>
+              <h2 style={{ marginTop: 0 }}>
+                {groupState.owner_name}'s Group Order ({groupState.city})
+              </h2>
+              <div className="muted" style={{ marginBottom: 12 }}>
+                Host budget: {groupState.budget ? `₹${groupState.budget}` : 'No limit'} · Current total: ₹{groupState.total}
+                {groupState.restaurant_name ? ` · Locked to ${groupState.restaurant_name}` : ''}
+              </div>
+              <div className="field">
+                <label>Your Name</label>
+                <input value={friendName} onChange={(e) => setFriendName(e.target.value)} placeholder="e.g. Priya" />
+              </div>
+              <div className="field">
+                <label>Your Diet</label>
+                <select value={friendDiet} onChange={(e) => setFriendDiet(e.target.value as UserProfile['diet'])}>
+                  <option value="veg">Veg</option>
+                  <option value="jain">Jain</option>
+                  <option value="eggetarian">Eggetarian</option>
+                  <option value="nonveg">Non-Veg</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Your Allergens</label>
+                <div className="pill-row">
+                  {ALLERGENS.map((a) => (
+                    <span
+                      key={a}
+                      className={`pill ${friendAllergens.includes(a) ? 'active' : ''}`}
+                      onClick={() =>
+                        setFriendAllergens((p) => (p.includes(a) ? p.filter((x) => x !== a) : [...p, a]))
+                      }
+                    >
+                      {a}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <button type="button" className="primary" onClick={loadGroupRestaurants}>
+                Browse Safe Restaurants
+              </button>
+              {groupMsg && <div className="warn" style={{ marginTop: 8 }}>{groupMsg}</div>}
+
+              {groupRestaurants.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <div className="muted">Restaurants:</div>
+                  <div className="pill-row" style={{ marginTop: 6 }}>
+                    {groupRestaurants.map((r) => (
+                      <button key={r.id} type="button" onClick={() => loadGroupMenu(r.id)}>
+                        {r.name} ({r.cuisine})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {groupMenu.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <div className="muted">Safe Dishes:</div>
+                  {groupMenu.map((d) => (
+                    <div key={d.id} className="cart-row">
+                      <span>{d.name} (₹{d.price})</span>
+                      <button type="button" onClick={() => addFriendItem(d.id)}>Add</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="card" style={{ marginTop: 16 }}>
+                <h3>Group Cart Items (Only {groupState.owner_name} can preview & place)</h3>
+                {groupState.contributions.length === 0 ? (
+                  <div className="muted">No items added yet.</div>
+                ) : (
+                  groupState.contributions.map((c, i) => (
+                    <div key={i} className="cart-row">
+                      <span>{c.friend_name}: {c.dish_name} × {c.quantity}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (!token || !user) {
     return (
@@ -576,6 +766,16 @@ export function App() {
                   {cart.budget_warning && <div className="warn">{cart.budget_warning}</div>}
                 </>
               )}
+              <div style={{ marginTop: 10 }}>
+                <button type="button" onClick={handleCreateGroupLink} style={{ width: '100%' }}>
+                  Share Group Order Link
+                </button>
+                {groupShareUrl && (
+                  <div className="muted" style={{ marginTop: 6, wordBreak: 'break-all' }}>
+                    {groupShareUrl}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="card">
