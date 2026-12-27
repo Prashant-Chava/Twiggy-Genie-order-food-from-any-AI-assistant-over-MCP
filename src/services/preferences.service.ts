@@ -1,5 +1,5 @@
 import { pool } from '../db/pool.js';
-import { isDishSafeForUser } from '../domain/diet.js';
+import { isDishSafeForUser, resolveEffectiveRestrictions } from '../domain/diet.js';
 import type { Allergen, Diet, UserProfile, VegType } from '../domain/schemas.js';
 
 export interface UsualDish {
@@ -23,14 +23,10 @@ export async function getUserPreferences(
   user: UserProfile,
   sessionRestrictions?: { extraAllergens?: readonly Allergen[]; tightenedDiet?: Diet }
 ): Promise<UserPreferences> {
-  const effectiveAllergens = Array.from(
-    new Set([...user.allergens, ...(sessionRestrictions?.extraAllergens ?? [])])
+  const { diet: effectiveDiet, allergens: effectiveAllergens } = resolveEffectiveRestrictions(
+    user,
+    sessionRestrictions
   );
-  const rank: Record<Diet, number> = { jain: 3, veg: 2, eggetarian: 1, nonveg: 0 };
-  const effectiveDiet =
-    sessionRestrictions?.tightenedDiet && rank[sessionRestrictions.tightenedDiet] > rank[user.diet]
-      ? sessionRestrictions.tightenedDiet
-      : user.diet;
 
   const ordersCountRes = await pool.query<{ cnt: string }>(
     `SELECT COUNT(*)::text AS cnt FROM orders WHERE user_id = $1 AND status <> 'CANCELLED'`,

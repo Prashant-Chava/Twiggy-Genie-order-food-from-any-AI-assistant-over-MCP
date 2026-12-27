@@ -11,6 +11,18 @@ import {
 } from '../services/group.service.js';
 import { requireAuth } from './middleware/auth.js';
 
+function parseFriendFilters(query: Record<string, unknown>) {
+  const dietParsed = DietSchema.safeParse(query.diet ?? 'veg');
+  if (!dietParsed.success) {
+    throw new AppError(400, 'INVALID_INPUT', 'Invalid diet.', 'Use veg, jain, eggetarian, or nonveg.');
+  }
+  const allergens =
+    typeof query.allergens === 'string' && query.allergens
+      ? query.allergens.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+  return { diet: dietParsed.data, allergens };
+}
+
 export function createGroupRouter(clock?: Clock) {
   const router = Router();
 
@@ -34,18 +46,12 @@ export function createGroupRouter(clock?: Clock) {
 
   router.get('/:token/restaurants', async (req, res, next) => {
     try {
-      const dietParsed = DietSchema.safeParse(req.query.diet ?? 'veg');
-      if (!dietParsed.success) {
-        throw new AppError(400, 'INVALID_INPUT', 'Invalid diet.', 'Use veg, jain, eggetarian, or nonveg.');
-      }
-      const allergensParam = typeof req.query.allergens === 'string' && req.query.allergens
-        ? req.query.allergens.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
+      const { diet, allergens } = parseFriendFilters(req.query);
       const query = typeof req.query.query === 'string' ? req.query.query : undefined;
       const result = await searchRestaurantsForGroupFriend(
         req.params.token!,
-        dietParsed.data,
-        allergensParam,
+        diet,
+        allergens,
         query,
         clock
       );
@@ -57,18 +63,12 @@ export function createGroupRouter(clock?: Clock) {
 
   router.get('/:token/restaurants/:id/menu', async (req, res, next) => {
     try {
-      const dietParsed = DietSchema.safeParse(req.query.diet ?? 'veg');
-      if (!dietParsed.success) {
-        throw new AppError(400, 'INVALID_INPUT', 'Invalid diet.', 'Use veg, jain, eggetarian, or nonveg.');
-      }
-      const allergensParam = typeof req.query.allergens === 'string' && req.query.allergens
-        ? req.query.allergens.split(',').map((s) => s.trim()).filter(Boolean)
-        : [];
+      const { diet, allergens } = parseFriendFilters(req.query);
       const result = await getMenuForGroupFriend(
         req.params.token!,
         req.params.id!,
-        dietParsed.data,
-        allergensParam,
+        diet,
+        allergens,
         clock
       );
       res.json(result);

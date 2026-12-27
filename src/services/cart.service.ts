@@ -1,7 +1,7 @@
 import { pool } from '../db/pool.js';
 import { env } from '../config/env.js';
 import { AppError } from '../domain/errors.js';
-import { assertDishSafeForUser } from '../domain/diet.js';
+import { assertDishSafeForUser, resolveEffectiveRestrictions } from '../domain/diet.js';
 import { calculateEtaMinutes, haversineKm } from '../domain/geo.js';
 import { isRestaurantOpen, systemClock, type Clock } from '../domain/hours.js';
 import {
@@ -18,16 +18,6 @@ export interface CartContext {
   extraAllergens?: readonly Allergen[];
   tightenedDiet?: Diet;
   budgetLimit?: number;
-}
-
-function effectiveRestrictions(user: UserProfile, ctx?: CartContext): { diet: Diet; allergens: Allergen[] } {
-  const allergens = Array.from(new Set([...user.allergens, ...(ctx?.extraAllergens ?? [])]));
-  const rank: Record<Diet, number> = { jain: 3, veg: 2, eggetarian: 1, nonveg: 0 };
-  const diet =
-    ctx?.tightenedDiet && rank[ctx.tightenedDiet] > rank[user.diet]
-      ? ctx.tightenedDiet
-      : user.diet;
-  return { diet, allergens };
 }
 
 export async function viewCart(user: UserProfile, ctx?: CartContext) {
@@ -132,7 +122,7 @@ export async function addToCart(user: UserProfile, rawInput: unknown, ctx?: Cart
   }
   const input = parsed.data;
   const clock = ctx?.clock ?? systemClock;
-  const { diet, allergens } = effectiveRestrictions(user, ctx);
+  const { diet, allergens } = resolveEffectiveRestrictions(user, ctx);
 
   const dishRes = await pool.query<{
     id: string;

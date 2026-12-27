@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { isClearYes } from '../../src/agent/session.js';
-import { searchRestaurants } from '../../src/services/catalog.service.js';
-import { authenticateBearerToken, createEvalToken } from '../../src/services/auth.service.js';
 import {
   extractToolGroundings,
   stripConfirmationIds,
   validateGroundedText
 } from '../../src/agent/grounding.js';
+import { isClearYes } from '../../src/agent/session.js';
+import { authenticateBearerToken, createEvalToken } from '../../src/services/auth.service.js';
+import { searchRestaurants } from '../../src/services/catalog.service.js';
 
 const NOON_IST = () => new Date('2026-12-26T12:00:00+05:30');
 
-describe('Bugfix TDD suite (Bugs 1-6)', () => {
-  it('Bug 1: rejects/flags dish names, IDs, or prices not returned by tools in this conversation', () => {
+describe('Grounding, confirmation stripping, and dish search', () => {
+  it('flags dish IDs and prices not returned by tools in the conversation', () => {
     const groundings = extractToolGroundings([
       {
         toolName: 'get_menu',
@@ -21,10 +21,7 @@ describe('Bugfix TDD suite (Bugs 1-6)', () => {
         }
       }
     ]);
-    const bad = validateGroundedText(
-      'I recommend **Chicken 65** (D9999) for ₹199.',
-      groundings
-    );
+    const bad = validateGroundedText('I recommend **Chicken 65** (D9999) for ₹199.', groundings);
     expect(bad.ok).toBe(false);
     expect(bad.ungroundedIds).toContain('D9999');
 
@@ -35,7 +32,7 @@ describe('Bugfix TDD suite (Bugs 1-6)', () => {
     expect(good.ok).toBe(true);
   });
 
-  it('Bug 3: "biryani" searches dishes, never a dessert shop that only has it in its name', async () => {
+  it('searches "biryani" across dish names in the user city', async () => {
     const search = async (city: string) => {
       const { token } = await createEvalToken({ diet: 'nonveg', allergens: [], city });
       const user = await authenticateBearerToken(token);
@@ -54,13 +51,13 @@ describe('Bugfix TDD suite (Bugs 1-6)', () => {
     }
   });
 
-  it('Bug 5: "place order" counts as clear yes; "ok order" does not', () => {
+  it('treats "place order" as a clear yes and rejects "ok order"', () => {
     expect(isClearYes('place order')).toBe(true);
     expect(isClearYes('place the order')).toBe(true);
     expect(isClearYes('ok order')).toBe(false);
   });
 
-  it('Bug 6: strips confirmation IDs and UUIDs from user-facing text', () => {
+  it('strips confirmation IDs and UUIDs from user-facing text', () => {
     const cid = 'bf7a4b58-c9de-4119-aa02-d66fced57379';
     const raw = `Here is your preview:\n**Confirmation ID:** ${cid}\nTotal: ₹286\nReply yes to confirm.`;
     const cleaned = stripConfirmationIds(raw, [cid]);

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { pool } from '../db/pool.js';
 import { env } from '../config/env.js';
 import { AppError } from '../domain/errors.js';
-import { assertDishSafeForUser } from '../domain/diet.js';
+import { assertDishSafeForUser, resolveEffectiveRestrictions } from '../domain/diet.js';
 import { calculateEtaMinutes, haversineKm } from '../domain/geo.js';
 import { isRestaurantOpen, systemClock, type Clock } from '../domain/hours.js';
 import {
@@ -35,16 +35,6 @@ interface CartDishJoined {
   quantity: number;
 }
 
-function effectiveRestrictions(user: UserProfile, ctx?: OrderContext): { diet: Diet; allergens: Allergen[] } {
-  const allergens = Array.from(new Set([...user.allergens, ...(ctx?.extraAllergens ?? [])]));
-  const rank: Record<Diet, number> = { jain: 3, veg: 2, eggetarian: 1, nonveg: 0 };
-  const diet =
-    ctx?.tightenedDiet && rank[ctx.tightenedDiet] > rank[user.diet]
-      ? ctx.tightenedDiet
-      : user.diet;
-  return { diet, allergens };
-}
-
 function computeCartHash(params: {
   userId: string;
   restaurantId: string;
@@ -70,7 +60,7 @@ function computeCartHash(params: {
 async function loadAndValidateCart(user: UserProfile, ctx?: OrderContext) {
   const clock = ctx?.clock ?? systemClock;
   const speedKmh = ctx?.speedKmh ?? env.DELIVERY_SPEED_KMH;
-  const { diet, allergens } = effectiveRestrictions(user, ctx);
+  const { diet, allergens } = resolveEffectiveRestrictions(user, ctx);
 
   const cartRes = await pool.query<{ restaurant_id: string | null }>(
     'SELECT restaurant_id FROM carts WHERE user_id = $1',

@@ -1,7 +1,7 @@
 import { pool } from '../db/pool.js';
 import { env } from '../config/env.js';
 import { AppError } from '../domain/errors.js';
-import { isDishSafeForUser } from '../domain/diet.js';
+import { isDishSafeForUser, resolveEffectiveRestrictions } from '../domain/diet.js';
 import { calculateEtaMinutes, haversineKm } from '../domain/geo.js';
 import { isRestaurantOpen, systemClock, type Clock } from '../domain/hours.js';
 import {
@@ -71,16 +71,6 @@ export interface SearchContext {
   tightenedDiet?: Diet;
 }
 
-function effectiveRestrictions(user: UserProfile, ctx?: SearchContext): { diet: Diet; allergens: Allergen[] } {
-  const allergens = Array.from(new Set([...user.allergens, ...(ctx?.extraAllergens ?? [])]));
-  const rank: Record<Diet, number> = { jain: 3, veg: 2, eggetarian: 1, nonveg: 0 };
-  const diet =
-    ctx?.tightenedDiet && rank[ctx.tightenedDiet] > rank[user.diet]
-      ? ctx.tightenedDiet
-      : user.diet;
-  return { diet, allergens };
-}
-
 export async function searchRestaurants(
   user: UserProfile,
   rawInput: unknown,
@@ -98,7 +88,7 @@ export async function searchRestaurants(
   const input = parsed.data;
   const clock = ctx?.clock ?? systemClock;
   const speedKmh = ctx?.speedKmh ?? env.DELIVERY_SPEED_KMH;
-  const { diet, allergens } = effectiveRestrictions(user, ctx);
+  const { diet, allergens } = resolveEffectiveRestrictions(user, ctx);
 
   // Never select description
   const restRes = await pool.query<RestaurantRow>(
@@ -277,7 +267,7 @@ export async function getMenu(
   }
   const input = parsed.data;
   const clock = ctx?.clock ?? systemClock;
-  const { diet, allergens } = effectiveRestrictions(user, ctx);
+  const { diet, allergens } = resolveEffectiveRestrictions(user, ctx);
 
   // Never select description
   const restRes = await pool.query<RestaurantRow>(

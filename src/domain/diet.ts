@@ -94,3 +94,13 @@ export function isDishSafeForUser(
 export function tightenDiet(current: Diet, requested: Diet): Diet {
   return DIET_RANK[requested] > DIET_RANK[current] ? requested : current;
 }
+
+/** Merges profile and session-tightened restrictions (never loosens). */
+export function resolveEffectiveRestrictions(
+  user: { diet: Diet; allergens: readonly Allergen[] },
+  overrides?: { extraAllergens?: readonly Allergen[]; tightenedDiet?: Diet }
+): { diet: Diet; allergens: Allergen[] } {
+  const allergens = Array.from(new Set([...user.allergens, ...(overrides?.extraAllergens ?? [])]));
+  const diet = overrides?.tightenedDiet ? tightenDiet(user.diet, overrides.tightenedDiet) : user.diet;
+  return { diet, allergens };
+}
