@@ -48,8 +48,20 @@ function parseMcpToolOutput(res: Awaited<ReturnType<Client['callTool']>>): {
   return { data: parsed, isError: Boolean(res.isError) };
 }
 
+function formatErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string') {
+    return (err as { message: string }).message;
+  }
+  try {
+    return JSON.stringify(err);
+  } catch {
+    return String(err);
+  }
+}
+
 function isRetryableLlmError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  const msg = formatErrorMessage(err).toLowerCase();
   return (
     msg.includes('429') ||
     msg.includes('rate limit') ||
@@ -321,8 +333,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           system: systemPrompt,
           messages,
           tools: mcpTools,
-          stopWhen: stepCountIs(8),
-          prepareStep: ({ stepNumber }) => (stepNumber >= 6 ? { activeTools: [] } : {}),
+          stopWhen: stepCountIs(5),
           providerOptions:
             (env.LLM_PROVIDER || '').toLowerCase() === 'groq' &&
             (env.LLM_MODEL || '').includes('gpt-oss')
@@ -415,7 +426,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
       }
     }
 
-    const errMsg = lastErr instanceof Error ? lastErr.message : 'LLM request failed.';
+    const errMsg = lastErr ? formatErrorMessage(lastErr) : 'LLM request failed.';
     onEvent({
       type: 'error',
       code: isRetryableLlmError(lastErr) ? 'LLM_RATE_LIMITED' : 'LLM_ERROR',

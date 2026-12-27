@@ -43,7 +43,7 @@ export function extractDietFromText(text: string): Diet | null {
 }
 
 export function extractBudgetFromText(text: string): number | null {
-  const m = text.match(/\b(?:under|below|max|maximum|budget(?:\s+of)?|within)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5})\b/i);
+  const m = text.match(/\b(?:under|below|max|maximum|budget(?:\s+of)?|within)\s*(?:the\s+)?(?:₹|rs\.?|inr)?\s*(\d{2,5})\b/i);
   if (!m?.[1]) return null;
   const val = Number(m[1]);
   return Number.isInteger(val) && val > 0 ? val : null;

@@ -13,6 +13,7 @@ describe('Genie Guardrails 4 & 8 helpers', () => {
     expect(extractDietFromText('I am vegetarian')).toBe('veg');
     expect(extractDietFromText('jain food please')).toBe('jain');
     expect(extractBudgetFromText('something spicy under 300')).toBe(300);
+    expect(extractBudgetFromText('order the best biryani under the 500')).toBe(500);
   });
 
   it('accepts unambiguous yes and rejects qualified yes', () => {
