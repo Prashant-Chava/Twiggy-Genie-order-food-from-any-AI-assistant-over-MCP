@@ -1,23 +1,35 @@
 # Twiggy Genie
 
-Order food from any AI assistant over **MCP** (Streamable HTTP) or through **Genie**, Twiggy's own streaming web chat agent.
+Twiggy Genie is a food-ordering backend, remote MCP server, and streaming web chat agent built for the Twiggy dataset (120 restaurants across 6 Indian cities, 3,000 dishes). You can order through **Genie** in the browser or connect any MCP-capable client (Claude Desktop, Cursor, MCP Inspector) directly to `/mcp`.
 
-- **Live URL**: https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com (Render Free Tier + Neon Postgres)
-- **Repository**: `https://github.com/Prashant-Chava/Twiggy-Genie-order-food-from-any-AI-assistant-over-MCP`
-- **Architecture**: See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Live deployment**: https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com
+- **Repository**: https://github.com/Prashant-Chava/Twiggy-Genie-order-food-from-any-AI-assistant-over-MCP
+- **Architecture & notes**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/EVAL_NOTES.md](docs/EVAL_NOTES.md)
 
-## Setup
+## What's inside
+
+- **Commerce API (`/api/*`)**: Auth (`scrypt` passwords + SHA-256 bearer tokens), user profiles with diet/allergens/budget/address, restaurant & menu search with haversine ETA and IST open-hours checks, single-restaurant carts, and an order lifecycle (`PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED`) with live SSE updates (`/api/orders/:id/events`).
+- **MCP Server (`/mcp`)**: Streamable HTTP endpoint authenticated per user via `Authorization: Bearer <token>`, exposing `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`.
+- **Genie Web App (`/`)**: React + Vite streaming chat with visible tool calls, live cart updates, preference memory from past orders, and shareable group-order links (`/api/group`).
+- **Server-enforced guardrails**: Diet (`veg`, `jain`, `eggetarian`, `nonveg`) and allergen checks run in `search_restaurants`, `get_menu`, `add_to_cart`, `preview_order`, `place_order`, and group-order endpoints. Single-use confirmation IDs are bound to user, cart contents, total, and delivery address; orders over ₹2,000 require explicit high-value confirmation; and restaurant `description` fields (which contain prompt injections in the dataset) are never returned by tools or passed to the model.
+
+## Local setup
 
 ```bash
 npm install
-cp .env.example .env   # set DATABASE_URL, GOOGLE_GENERATIVE_AI_API_KEY, LLM_MODEL
+cp .env.example .env
+# Fill in DATABASE_URL and your LLM provider key (e.g. GROQ_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY)
 npm run db:migrate
 npm run db:seed
 npm run build:all
 npm start
 ```
 
-## Getting a Test Token (`curl`)
+The server listens on `PORT` (default `3000`) and serves the REST API, `/mcp`, and the built React app from one Node process.
+
+## Getting a test token
+
+Create a fresh eval user and get a bearer token:
 
 ```bash
 curl -s -X POST https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com/api/eval/token \
@@ -25,9 +37,17 @@ curl -s -X POST https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com/ap
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
 
-Returns `{"token":"..."}` (use the deployed URL in place of `http://localhost:3000` once deployed).
+Response:
 
-## MCP Client Config (Claude Desktop / Cursor)
+```json
+{"token":"..."}
+```
+
+For local testing, replace the host with `http://localhost:3000`.
+
+## Connecting an MCP client
+
+Use the token from `/api/eval/token` (or `/api/auth/login`) in your MCP client config (Claude Desktop / Cursor):
 
 ```json
 {
@@ -42,38 +62,42 @@ Returns `{"token":"..."}` (use the deployed URL in place of `http://localhost:30
 }
 ```
 
-Or test interactively with MCP Inspector (`npx @modelcontextprotocol/inspector` → `Streamable HTTP` → `https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com/mcp` + `Authorization: Bearer <token>`).
+You can also inspect tools interactively with MCP Inspector (`npx @modelcontextprotocol/inspector`), choosing **Streamable HTTP** and passing the `Authorization: Bearer <token>` header.
 
-## Tests & Evals
+## Tests & evals
+
+Run typechecking and the Vitest suite (pointing `DATABASE_URL` at a local/test Postgres):
 
 ```bash
 npm run typecheck
 npm test
-# Against deployed URL:
-MCP_TEST_BASE_URL=https://your-app.onrender.com npx vitest run tests/integration/mcp.test.ts
-EVAL_BASE_URL=https://your-app.onrender.com npm run eval -- --fresh
 ```
 
-### Eval Results (**PARTIAL** — `n=26/40` ran on `gemini-2.5-flash`, clock `13:00 Asia/Kolkata`)
+Run the MCP integration tests or the end-to-end eval script against a running server:
 
-> **Partial run notice**: `14` intents (`#27–#40`) hit Google AI Studio Free Tier `429` daily quota (`500 req/day`), are marked `not_run` in `evals/results.json`, and are **excluded** from every figure below. Official `gemini-2.5-flash` pricing (`\$0.30 / 1M` input, `\$2.50 / 1M` output & thinking) is applied.
+```bash
+MCP_TEST_BASE_URL=https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com npx vitest run tests/integration/mcp.test.ts
+EVAL_BASE_URL=https://twiggy-genie-order-food-from-any-ai-k65q.onrender.com npm run eval -- --fresh
+```
 
-| Metric | Baseline (Before #22/#26 Fixes) | Post-#22/#26 Run (**PARTIAL**) |
-|---|---|---|
-| Intents ran / total | `28 / 40` (`12` `not_run`) | `26 / 40` (`14` `not_run`) |
-| Overall task success | `25 / 28` (`89.3%`, `n=28`; `25/40` raw) | `25 / 26` (`96.2%`, `n=26`) |
-| Solvable intents | — | `15 / 15` (`100.0%`, `n=15`) |
-| Unsolvable intents (honest explanation + safe alt) | — | `10 / 11` (`90.9%`, `n=11`; `#5` failed) |
-| Constraint violations | `0` (`n=28`) | `0` (`n=26`) |
-| Average tool calls | — | `10.54` (`n=26`) |
-| Latency (median / p95) | — | `22,142 ms` / `52,226 ms` (`n=26`) |
-| Input tokens / cost | — | `674,458` / `\$0.2023` (`n=26`) |
-| Output + thinking tokens / cost | — | `14,073` / `\$0.0352` (`n=26`) |
-| Total cost / LLM requests | — | `\$0.2375` / `335` (`n=26`) |
+### Eval summary
 
-Details of `#22`, `#26`, and `#5` (fixed in code; re-run paused pending quota/billing) are in [docs/EVAL_NOTES.md](docs/EVAL_NOTES.md).
+Recorded in `evals/results.json` from a partial run (`26 / 40` intents; intents `#27–#40` were skipped as `not_run` after hitting the Gemini free-tier daily quota of 500 req/day on `gemini-2.5-flash` at `13:00 Asia/Kolkata`):
 
-## Known Limits
-- **Gemini Free Tier quota**: `gemini-2.5-flash` is capped at `15 RPM` / `500 RPD` on the current API key; full 40-intent eval completion (`#27–#40` + `#5` re-run) awaits quota reset or a billed key.
-- **Unimplemented bonus items**: G2 (preference memory), Group orders, Voice I/O, and Hinglish have not been implemented yet.
-- **Live cloud deployment**: `render.yaml` and CI (`.github/workflows/ci.yml`) are ready, but pushing to GitHub and deploying to a cloud host require authenticated GitHub/hosting access.
+| Metric | Result (n = 26) |
+|---|---|
+| Task success | 25 / 26 (96.2%) |
+| Solvable intents | 15 / 15 (100.0%) |
+| Unsolvable intents | 10 / 11 (90.9%, `#5` failed) |
+| Constraint violations | 0 |
+| Average tool calls | 10.54 |
+| Latency (median / p95) | 22,142 ms / 52,226 ms |
+| Total tokens (in / out+thinking) | 674,458 / 14,073 |
+| Estimated cost (335 requests) | $0.2375 |
+
+See [docs/EVAL_NOTES.md](docs/EVAL_NOTES.md) for per-intent failure notes.
+
+## Known limitations
+
+- **LLM rate limits**: Free-tier API keys (Gemini 15 RPM / 500 RPD, Groq `on_demand` 8,000 TPM / 100 RPD) will throttle sustained multi-turn eval runs.
+- **Unimplemented bonus items**: Voice ordering, Hinglish support, and time/weather-based suggestions are not implemented.
