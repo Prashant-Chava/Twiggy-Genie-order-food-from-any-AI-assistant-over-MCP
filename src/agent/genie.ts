@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import type { UserProfile } from '../domain/schemas.js';
 import { buildGenieSystemPrompt } from './prompt.js';
+import { extractToolGroundings, stripConfirmationIds } from './grounding.js';
 import {
   applySessionTightening,
   getOrCreateChatSession,
@@ -342,11 +343,26 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
           maxRetries: 4
         });
 
+        const toolResultsThisTurn: Array<{ toolName: string; output: unknown }> = [];
+        let lineBuffer = '';
         let emittedText = '';
+        const flushLineBuffer = (force: boolean) => {
+          const idx = lineBuffer.lastIndexOf('\n');
+          if (!force && idx === -1) return;
+          const chunk = force ? lineBuffer : lineBuffer.slice(0, idx + 1);
+          lineBuffer = force ? '' : lineBuffer.slice(idx + 1);
+          const knownIds = Array.from(extractToolGroundings(toolResultsThisTurn).confirmationIds);
+          const cleaned = stripConfirmationIds(chunk, knownIds);
+          if (cleaned) {
+            emittedText += cleaned + (force ? '' : '\n');
+            onEvent({ type: 'text-delta', text: cleaned + (force ? '' : '\n') });
+          }
+        };
+
         for await (const part of result.fullStream) {
           if (part.type === 'text-delta') {
-            emittedText += part.text;
-            onEvent({ type: 'text-delta', text: part.text });
+            lineBuffer += part.text;
+            flushLineBuffer(false);
           } else if (part.type === 'tool-call') {
             onEvent({
               type: 'tool-call',
@@ -355,6 +371,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
               input: part.input
             });
           } else if (part.type === 'tool-result') {
+            toolResultsThisTurn.push({ toolName: part.toolName, output: part.output });
             const outObj = part.output as { code?: string } | null;
             onEvent({
               type: 'tool-result',
@@ -367,6 +384,7 @@ export async function runGenieTurn(params: RunGenieParams): Promise<void> {
             throw part.error;
           }
         }
+        flushLineBuffer(true);
         const usage = await result.totalUsage;
         const steps = await result.steps;
         let inTok = usage.inputTokens ?? 0;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch, type CartState, type UserProfile } from './api';
+import { SafeMarkdown } from './markdown';
 
 const CITIES: Record<string, { lat: number; lng: number }> = {
   Bengaluru: { lat: 12.9716, lng: 77.5946 },
@@ -724,7 +725,13 @@ export function App() {
                       })}
                     </div>
                   )}
-                  <div>{m.content || (streaming && idx === messages.length - 1 ? '...' : '')}</div>
+                  <div>
+                    {m.role === 'assistant' ? (
+                      <SafeMarkdown content={m.content || (streaming && idx === messages.length - 1 ? '...' : '')} />
+                    ) : (
+                      m.content || (streaming && idx === messages.length - 1 ? '...' : '')
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
